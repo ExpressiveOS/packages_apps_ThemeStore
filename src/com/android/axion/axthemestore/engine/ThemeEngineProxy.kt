@@ -16,9 +16,14 @@
 
 package com.android.axion.axthemestore.engine
 
+import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.om.OverlayManager
+import android.content.pm.PackageManager
 import android.content.res.ThemeEngine
+import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.UserHandle
@@ -38,6 +43,12 @@ class ThemeEngineProxy(private val context: Context) {
 
         const val SETTINGS_THEME_ENGINE_DATA = "theme_engine_data"
         private const val OVERLAY_CATEGORY_PREFIX = "android.theme.customization."
+
+        private const val LAUNCHER_THEMED_ICON_META_KEY = "com.android.launcher3.themedicon.option"
+        private const val LAUNCHER_GRID_CONTROL_META_KEY = "com.android.launcher3.grid.control"
+        private const val LAUNCHER_ICON_THEMED_PATH = "icon_themed"
+        private const val LAUNCHER_SET_ICON_THEMED_PATH = "set_icon_themed"
+        private const val LAUNCHER_COL_BOOLEAN_VALUE = "boolean_value"
 
         private val CATEGORY_ALIASES = mapOf(
             "back_gesture" to "android.theme.customization.back_gesture",
@@ -361,6 +372,89 @@ class ThemeEngineProxy(private val context: Context) {
         return result
     }
 
+    private fun resolveLauncherGridControlAuthority(): String? {
+        return try {
+            val pm = context.packageManager
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolveInfo = pm.resolveActivity(
+                homeIntent,
+                PackageManager.MATCH_DEFAULT_ONLY or PackageManager.GET_META_DATA
+            ) ?: return null
+            val activityInfo = resolveInfo.activityInfo ?: return null
+            val metaData = activityInfo.metaData
+            val candidates = listOfNotNull(
+                metaData?.getString(LAUNCHER_THEMED_ICON_META_KEY)?.takeIf { it.isNotBlank() },
+                metaData?.getString(LAUNCHER_GRID_CONTROL_META_KEY)?.takeIf { it.isNotBlank() },
+                "${activityInfo.packageName}.grid_control",
+            ).distinct()
+            candidates.firstOrNull { authority ->
+                pm.resolveContentProvider(authority, 0) != null
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to resolve launcher grid_control authority", e)
+            null
+        }
+    }
+
+    private fun buildLauncherProviderUri(authority: String, path: String): Uri =
+        Uri.Builder()
+            .scheme(ContentResolver.SCHEME_CONTENT)
+            .authority(authority)
+            .appendPath(path)
+            .build()
+
+    fun getThemedIconsProviderUris(): List<Uri> {
+        val authority = resolveLauncherGridControlAuthority() ?: return emptyList()
+        return listOf(
+            buildLauncherProviderUri(authority, LAUNCHER_ICON_THEMED_PATH),
+            buildLauncherProviderUri(authority, LAUNCHER_SET_ICON_THEMED_PATH),
+        )
+    }
+
+    private fun queryLauncherThemedIconsState(): Boolean? {
+        val authority = resolveLauncherGridControlAuthority() ?: return null
+        val uri = buildLauncherProviderUri(authority, LAUNCHER_ICON_THEMED_PATH)
+        return try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val colIndex = cursor.getColumnIndex(LAUNCHER_COL_BOOLEAN_VALUE)
+                    if (colIndex >= 0) {
+                        return@use cursor.getInt(colIndex) == 1
+                    }
+                }
+                null
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No permission to query launcher themed icons at $uri", e)
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to query launcher themed icons at $uri", e)
+            null
+        }
+    }
+
+    private fun updateLauncherThemedIconsState(enabled: Boolean): Boolean {
+        val authority = resolveLauncherGridControlAuthority() ?: return false
+        val values = ContentValues().apply {
+            put(LAUNCHER_COL_BOOLEAN_VALUE, enabled)
+        }
+        val paths = listOf(LAUNCHER_ICON_THEMED_PATH, LAUNCHER_SET_ICON_THEMED_PATH)
+        for (path in paths) {
+            val uri = buildLauncherProviderUri(authority, path)
+            try {
+                if (context.contentResolver.update(uri, values, null, null) > 0) {
+                    return true
+                }
+            } catch (e: SecurityException) {
+                Log.w(TAG, "No permission to update launcher themed icons at $uri", e)
+                return false
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to update launcher themed icons at $uri", e)
+            }
+        }
+        return false
+    }
+
     fun setThemedIconStyle(style: String) {
         Settings.Secure.putString(context.contentResolver, THEMED_ICON_STYLE_SETTING, style)
     }
@@ -370,11 +464,39 @@ class ThemeEngineProxy(private val context: Context) {
             ?: ThemedIconStyle.AXION
     }
 
-    fun setThemedIconsEnabled(enabled: Boolean) {
-        Settings.Secure.putInt(context.contentResolver, THEMED_ICONS_ENABLED_SETTING, if (enabled) 1 else 0)
+    fun setThemedIconsEnabled(enabled: Boolean): Boolean {
+        val secureUpdated = runCatching {
+            Settings.Secure.putInt(
+                context.contentResolver,
+                THEMED_ICONS_ENABLED_SETTING,
+                if (enabled) 1 else 0
+            )
+        }.onFailure {
+            Log.w(TAG, "Failed to update Settings.Secure.$THEMED_ICONS_ENABLED_SETTING", it)
+        }.getOrDefault(false)
+        val launcherUpdated = updateLauncherThemedIconsState(enabled)
+        return secureUpdated || launcherUpdated
     }
 
     fun isThemedIconsEnabled(): Boolean {
+        val launcherState = queryLauncherThemedIconsState()
+        if (launcherState != null) {
+            val secureState = Settings.Secure.getInt(
+                context.contentResolver,
+                THEMED_ICONS_ENABLED_SETTING,
+                0
+            ) == 1
+            if (secureState != launcherState) {
+                runCatching {
+                    Settings.Secure.putInt(
+                        context.contentResolver,
+                        THEMED_ICONS_ENABLED_SETTING,
+                        if (launcherState) 1 else 0
+                    )
+                }
+            }
+            return launcherState
+        }
         return Settings.Secure.getInt(context.contentResolver, THEMED_ICONS_ENABLED_SETTING, 0) == 1
     }
 
@@ -407,5 +529,5 @@ data class ThemeEngineConfig(
 data class ThemeCategoryConfig(
     val enabled: Boolean = false,
     val packageName: String? = null,
-    val styleId: String? = null
+    val styleId: String? = null,
 )

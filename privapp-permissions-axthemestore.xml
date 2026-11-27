@@ -22,5 +22,6 @@
         <permission name="android.permission.DELETE_PACKAGES" />
         <permission name="android.permission.REQUEST_INSTALL_PACKAGES" />
         <permission name="android.permission.QUERY_ALL_PACKAGES" />
+        <permission name="android.permission.BIND_WALLPAPER" />
     </privapp-permissions>
 </permissions>

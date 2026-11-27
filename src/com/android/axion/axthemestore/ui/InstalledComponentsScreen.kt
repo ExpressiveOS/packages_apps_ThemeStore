@@ -23,10 +23,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -85,6 +87,7 @@ fun InstalledComponentsScreen(
 ) {
     val categoryThemes by viewModel.categoryThemesState.collectAsStateWithLifecycle()
     val reducedMotion = rememberExpressiveReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
         snapAnimationSpec = if (reducedMotion) {
@@ -115,13 +118,12 @@ fun InstalledComponentsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
                 .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = ThemeStoreTokens.FloatingToolbarClearance,
+                    start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
+                    end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp,
+                    top = paddingValues.calculateTopPadding() + 8.dp,
+                    bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
                 ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -171,7 +173,7 @@ fun InstalledComponentsScreen(
                     entries.forEach { (category, packageName) ->
                         item {
                             SegmentedComponentRow(
-                                componentName = getCategoryDisplayName(category),
+                                componentName = categoryDisplayName(category),
                                 packageOrId = packageName,
                                 icon = getCategoryIcon(category),
                                 onClear = { viewModel.clearCategoryTheme(category) },
@@ -235,7 +237,7 @@ private fun SegmentedComponentRow(
             .fillMaxWidth()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ExpressiveMorphContainer(
@@ -293,27 +295,28 @@ private fun SegmentedComponentRow(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 onClick = onClear,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.disable),
-                    modifier = Modifier.size(16.dp),
+                    contentDescription = stringResource(R.string.disable_component, componentName),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
     }
 }
 
-private fun getCategoryDisplayName(categoryId: String): String {
+@Composable
+private fun categoryDisplayName(categoryId: String): String {
     return when {
-        categoryId.endsWith("android") -> "Android Framework"
-        categoryId.endsWith("systemui") -> "System UI"
-        categoryId.contains("wifi") -> "WiFi Icons"
-        categoryId.contains("signal") -> "Signal Icons"
-        categoryId.contains("back_gesture") -> "Back Gesture"
-        categoryId.contains("charging_animation") -> "Charging Animation"
-        categoryId.contains("battery_style") -> "Battery Style"
+        categoryId.endsWith("android") -> stringResource(R.string.component_android_framework)
+        categoryId.endsWith("systemui") -> stringResource(R.string.component_systemui)
+        categoryId.contains("wifi") -> stringResource(R.string.component_wifi_icons)
+        categoryId.contains("signal") -> stringResource(R.string.component_signal_icons)
+        categoryId.contains("back_gesture") -> stringResource(R.string.component_back_gesture)
+        categoryId.contains("charging_animation") -> stringResource(R.string.component_charging_animation)
+        categoryId.contains("battery_style") -> stringResource(R.string.component_battery_style)
         else -> categoryId.substringAfterLast('.').replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 }

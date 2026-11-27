@@ -376,6 +376,20 @@ private fun MotoChargingPreview(
     val arcColor = MaterialTheme.colorScheme.primary
     val thinRingColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     val textColor = Color.White
+    val textPaint = remember {
+        Paint().apply {
+            isFakeBoldText = true
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            fontFeatureSettings = "tnum"
+        }
+    }
+    val percentPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+        }
+    }
 
     Box(
         modifier = modifier.background(Color.Black),
@@ -419,20 +433,10 @@ private fun MotoChargingPreview(
             )
 
             drawIntoCanvas { canvas ->
-                val textPaint = Paint().apply {
-                    color = textColor.toArgb()
-                    textSize = squareSide * 0.28f
-                    isFakeBoldText = true
-                    isAntiAlias = true
-                    textAlign = Paint.Align.CENTER
-                    fontFeatureSettings = "tnum"
-                }
-                val percentPaint = Paint().apply {
-                    color = textColor.copy(alpha = 0.7f).toArgb()
-                    textSize = squareSide * 0.11f
-                    isAntiAlias = true
-                    textAlign = Paint.Align.CENTER
-                }
+                textPaint.color = textColor.toArgb()
+                textPaint.textSize = squareSide * 0.28f
+                percentPaint.color = textColor.copy(alpha = 0.7f).toArgb()
+                percentPaint.textSize = squareSide * 0.11f
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val level = progress.toInt()

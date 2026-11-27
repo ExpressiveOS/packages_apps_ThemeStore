@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -409,12 +408,12 @@ fun InstallStateActionPill(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 onClick = onAction,
-                modifier = modifier.size(38.dp),
+                modifier = modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ErrorOutline,
                     contentDescription = stringResource(R.string.retry),
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
@@ -428,12 +427,18 @@ fun InstallStateActionPill(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 onClick = onAction,
-                modifier = modifier.size(38.dp),
+                modifier = modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Download,
-                    contentDescription = stringResource(R.string.download),
-                    modifier = Modifier.size(20.dp),
+                    contentDescription = stringResource(
+                        if (state is ThemeInstallState.PartiallyInstalled) {
+                            R.string.resume_installation
+                        } else {
+                            R.string.download
+                        },
+                    ),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }

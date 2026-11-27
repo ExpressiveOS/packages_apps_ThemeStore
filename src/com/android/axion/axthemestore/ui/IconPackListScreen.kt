@@ -23,7 +23,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,14 +31,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -60,13 +63,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
@@ -82,15 +88,18 @@ import com.android.axion.compose.expressive.ExpressiveShapePreset
 import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
 import com.android.axion.compose.preferences.MainSwitchPreference
 import com.android.axion.compose.scaffold.AxionLargeTopAppBar
+import com.android.axion.compose.scaffold.ExpressiveBackButton
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
 fun IconPackListScreen(
     viewModel: ThemeStoreViewModel,
+    onBackClick: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val reducedMotion = rememberExpressiveReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
 
     LaunchedEffect(Unit) {
         viewModel.loadIconPacks()
@@ -115,18 +124,21 @@ fun IconPackListScreen(
                 scrollBehavior = scrollBehavior,
                 collapsedByDefault = false,
                 containerColor = MaterialTheme.colorScheme.surface,
+                navigationIcon = if (onBackClick != null) {
+                    { ExpressiveBackButton(onClick = onBackClick) }
+                } else {
+                    {}
+                },
             )
         },
     ) { paddingValues ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding()),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 4.dp,
-                bottom = ThemeStoreTokens.FloatingToolbarClearance,
+                start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
+                end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp,
+                top = paddingValues.calculateTopPadding() + 4.dp,
+                bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -279,104 +291,119 @@ private fun PreviewIcon(
         contentColor = fgColor,
         modifier = Modifier.size(56.dp),
     ) {
-        Canvas(modifier = Modifier.size(iconSize)) {
-            val canvasSize = size.minDimension
-            val strokeWidth = canvasSize * 0.12f
+        Spacer(
+            modifier = Modifier
+                .size(iconSize)
+                .drawWithCache {
+                    val canvasSize = size.minDimension
+                    val stroke = Stroke(width = canvasSize * 0.12f)
 
-            when (type) {
-                IconType.PHONE -> {
-                    val path = Path().apply {
-                        val w = canvasSize
-                        val h = canvasSize
-                        moveTo(w * 0.35f, h * 0.15f)
-                        cubicTo(w * 0.25f, h * 0.15f, w * 0.2f, h * 0.2f, w * 0.2f, h * 0.3f)
-                        lineTo(w * 0.2f, h * 0.7f)
-                        cubicTo(w * 0.2f, h * 0.8f, w * 0.25f, h * 0.85f, w * 0.35f, h * 0.85f)
-                        lineTo(w * 0.65f, h * 0.85f)
-                        cubicTo(w * 0.75f, h * 0.85f, w * 0.8f, h * 0.8f, w * 0.8f, h * 0.7f)
-                        lineTo(w * 0.8f, h * 0.3f)
-                        cubicTo(w * 0.8f, h * 0.2f, w * 0.75f, h * 0.15f, w * 0.65f, h * 0.15f)
-                        close()
+                    when (type) {
+                        IconType.PHONE -> {
+                            val w = canvasSize
+                            val h = canvasSize
+                            val phonePath = Path().apply {
+                                moveTo(w * 0.35f, h * 0.15f)
+                                cubicTo(w * 0.25f, h * 0.15f, w * 0.2f, h * 0.2f, w * 0.2f, h * 0.3f)
+                                lineTo(w * 0.2f, h * 0.7f)
+                                cubicTo(w * 0.2f, h * 0.8f, w * 0.25f, h * 0.85f, w * 0.35f, h * 0.85f)
+                                lineTo(w * 0.65f, h * 0.85f)
+                                cubicTo(w * 0.75f, h * 0.85f, w * 0.8f, h * 0.8f, w * 0.8f, h * 0.7f)
+                                lineTo(w * 0.8f, h * 0.3f)
+                                cubicTo(w * 0.8f, h * 0.2f, w * 0.75f, h * 0.15f, w * 0.65f, h * 0.15f)
+                                close()
+                            }
+                            val dotCenter = Offset(canvasSize * 0.5f, canvasSize * 0.75f)
+                            val dotRadius = canvasSize * 0.05f
+                            onDrawBehind {
+                                drawPath(phonePath, fgColor, style = stroke)
+                                drawCircle(fgColor, radius = dotRadius, center = dotCenter)
+                            }
+                        }
+
+                        IconType.MESSAGES -> {
+                            val w = canvasSize
+                            val h = canvasSize
+                            val msgPath = Path().apply {
+                                moveTo(w * 0.15f, h * 0.3f)
+                                cubicTo(w * 0.15f, h * 0.2f, w * 0.2f, h * 0.15f, w * 0.3f, h * 0.15f)
+                                lineTo(w * 0.7f, h * 0.15f)
+                                cubicTo(w * 0.8f, h * 0.15f, w * 0.85f, h * 0.2f, w * 0.85f, h * 0.3f)
+                                lineTo(w * 0.85f, h * 0.6f)
+                                cubicTo(w * 0.85f, h * 0.7f, w * 0.8f, h * 0.75f, w * 0.7f, h * 0.75f)
+                                lineTo(w * 0.55f, h * 0.75f)
+                                lineTo(w * 0.45f, h * 0.85f)
+                                lineTo(w * 0.45f, h * 0.75f)
+                                lineTo(w * 0.3f, h * 0.75f)
+                                cubicTo(w * 0.2f, h * 0.75f, w * 0.15f, h * 0.7f, w * 0.15f, h * 0.6f)
+                                close()
+                            }
+                            onDrawBehind {
+                                drawPath(msgPath, fgColor)
+                            }
+                        }
+
+                        IconType.CAMERA -> {
+                            val bodyTopLeft = Offset(canvasSize * 0.15f, canvasSize * 0.3f)
+                            val bodySize = Size(canvasSize * 0.7f, canvasSize * 0.5f)
+                            val bodyCorner = CornerRadius(canvasSize * 0.08f)
+                            val lensCenter = Offset(canvasSize * 0.5f, canvasSize * 0.55f)
+                            val lensRadius = canvasSize * 0.15f
+                            val topTopLeft = Offset(canvasSize * 0.35f, canvasSize * 0.2f)
+                            val topSize = Size(canvasSize * 0.3f, canvasSize * 0.1f)
+                            onDrawBehind {
+                                drawRoundRect(
+                                    color = fgColor,
+                                    topLeft = bodyTopLeft,
+                                    size = bodySize,
+                                    cornerRadius = bodyCorner,
+                                    style = stroke,
+                                )
+                                drawCircle(
+                                    color = fgColor,
+                                    radius = lensRadius,
+                                    center = lensCenter,
+                                    style = stroke,
+                                )
+                                drawRect(
+                                    color = fgColor,
+                                    topLeft = topTopLeft,
+                                    size = topSize,
+                                )
+                            }
+                        }
+
+                        IconType.SETTINGS -> {
+                            val centerX = canvasSize * 0.5f
+                            val centerY = canvasSize * 0.5f
+                            val outerRadius = canvasSize * 0.35f
+                            val innerRadius = canvasSize * 0.15f
+                            val holeRadius = canvasSize * 0.12f
+                            val center = Offset(centerX, centerY)
+
+                            val gearPath = Path().apply {
+                                for (i in 0 until 6) {
+                                    val angle = (i * 60f - 90f) * (Math.PI / 180f).toFloat()
+                                    val x = centerX + outerRadius * cos(angle)
+                                    val y = centerY + outerRadius * sin(angle)
+                                    if (i == 0) moveTo(x, y) else lineTo(x, y)
+
+                                    val nextAngle = ((i + 1) * 60f - 90f) * (Math.PI / 180f).toFloat()
+                                    val midAngle = (angle + nextAngle) / 2f
+                                    val midX = centerX + innerRadius * cos(midAngle)
+                                    val midY = centerY + innerRadius * sin(midAngle)
+                                    lineTo(midX, midY)
+                                }
+                                close()
+                            }
+                            onDrawBehind {
+                                drawPath(gearPath, fgColor)
+                                drawCircle(bgColor, radius = holeRadius, center = center)
+                            }
+                        }
                     }
-                    drawPath(path, fgColor, style = Stroke(strokeWidth))
-                    drawCircle(
-                        fgColor,
-                        radius = canvasSize * 0.05f,
-                        center = Offset(canvasSize * 0.5f, canvasSize * 0.75f),
-                    )
-                }
-
-                IconType.MESSAGES -> {
-                    val path = Path().apply {
-                        val w = canvasSize
-                        val h = canvasSize
-                        moveTo(w * 0.15f, h * 0.3f)
-                        cubicTo(w * 0.15f, h * 0.2f, w * 0.2f, h * 0.15f, w * 0.3f, h * 0.15f)
-                        lineTo(w * 0.7f, h * 0.15f)
-                        cubicTo(w * 0.8f, h * 0.15f, w * 0.85f, h * 0.2f, w * 0.85f, h * 0.3f)
-                        lineTo(w * 0.85f, h * 0.6f)
-                        cubicTo(w * 0.85f, h * 0.7f, w * 0.8f, h * 0.75f, w * 0.7f, h * 0.75f)
-                        lineTo(w * 0.55f, h * 0.75f)
-                        lineTo(w * 0.45f, h * 0.85f)
-                        lineTo(w * 0.45f, h * 0.75f)
-                        lineTo(w * 0.3f, h * 0.75f)
-                        cubicTo(w * 0.2f, h * 0.75f, w * 0.15f, h * 0.7f, w * 0.15f, h * 0.6f)
-                        close()
-                    }
-                    drawPath(path, fgColor)
-                }
-
-                IconType.CAMERA -> {
-                    drawRoundRect(
-                        fgColor,
-                        topLeft = Offset(canvasSize * 0.15f, canvasSize * 0.3f),
-                        size = Size(canvasSize * 0.7f, canvasSize * 0.5f),
-                        cornerRadius = CornerRadius(canvasSize * 0.08f),
-                        style = Stroke(strokeWidth),
-                    )
-                    drawCircle(
-                        fgColor,
-                        radius = canvasSize * 0.15f,
-                        center = Offset(canvasSize * 0.5f, canvasSize * 0.55f),
-                        style = Stroke(strokeWidth),
-                    )
-                    drawRect(
-                        fgColor,
-                        topLeft = Offset(canvasSize * 0.35f, canvasSize * 0.2f),
-                        size = Size(canvasSize * 0.3f, canvasSize * 0.1f),
-                    )
-                }
-
-                IconType.SETTINGS -> {
-                    val centerX = canvasSize * 0.5f
-                    val centerY = canvasSize * 0.5f
-                    val outerRadius = canvasSize * 0.35f
-                    val innerRadius = canvasSize * 0.15f
-
-                    val path = Path()
-                    for (i in 0 until 6) {
-                        val angle = (i * 60f - 90f) * (Math.PI / 180f).toFloat()
-                        val x = centerX + outerRadius * cos(angle)
-                        val y = centerY + outerRadius * sin(angle)
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-
-                        val nextAngle = ((i + 1) * 60f - 90f) * (Math.PI / 180f).toFloat()
-                        val midAngle = (angle + nextAngle) / 2f
-                        val midX = centerX + innerRadius * cos(midAngle)
-                        val midY = centerY + innerRadius * sin(midAngle)
-                        path.lineTo(midX, midY)
-                    }
-                    path.close()
-
-                    drawPath(path, fgColor)
-                    drawCircle(
-                        bgColor,
-                        radius = canvasSize * 0.12f,
-                        center = Offset(centerX, centerY),
-                    )
-                }
-            }
-        }
+                },
+        )
     }
 }
 
@@ -455,35 +482,37 @@ private fun IconPackDetailCard(
                     )
                 }
 
-                ExpressiveMorphButton(
-                    onClick = { if (!isSelected) onApplyClick() },
-                    selected = !isSelected,
-                    containerColor = if (isSelected) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    contentColor = if (isSelected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimary
-                    },
-                    hapticOnClick = !isSelected,
-                    leadingIcon = if (isSelected) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                ) {
-                    Text(
-                        text = stringResource(if (isSelected) R.string.active else R.string.apply),
-                    )
+                if (isSelected) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .semantics(mergeDescendants = true) {},
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.active),
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                } else {
+                    ExpressiveMorphButton(
+                        onClick = onApplyClick,
+                        selected = true,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Text(text = stringResource(R.string.apply))
+                    }
                 }
             }
         }

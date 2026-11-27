@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,13 +12,16 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
-*/
+ */
 
 package com.android.axion.axthemestore.data.repository
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
+import com.android.axion.axthemestore.R
+import com.android.axion.axthemestore.data.model.IconPack
 import com.android.axion.axthemestore.data.model.Theme
 import com.android.axion.axthemestore.data.model.ThemeCategory
 import com.android.axion.axthemestore.data.model.ThemeComponent
@@ -27,8 +30,6 @@ import com.android.axion.axthemestore.data.model.ThemesResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import com.android.axion.axthemestore.data.model.IconPack
-import android.content.Intent
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -41,6 +42,7 @@ class ThemeRepository(private val context: Context) {
             "https://raw.githubusercontent.com/ExpressiveOS/vendor_themes/expressiveos/themes_v2.json"
         private const val CACHE_DURATION_MS = 0L
         private const val CACHE_FILE_NAME = "themes_cache.json"
+        private val WIFI_WORD_REGEX = Regex("\\bWiFi\\b", RegexOption.IGNORE_CASE)
 
         private val THEMEPICKER_CATEGORIES = setOf(
             "android.theme.customization.font",
@@ -63,12 +65,19 @@ class ThemeRepository(private val context: Context) {
             "android.theme.customization.wallpaper",
         )
     }
-    
+
     private var cachedResponse: ThemesResponse? = null
     private var lastFetchTime: Long = 0
 
     private val cacheFile: File
         get() = File(context.filesDir, CACHE_FILE_NAME)
+
+    fun normalizeCategoryName(categoryId: String, rawName: String): String {
+        if (categoryId == "wifi_icons" || categoryId == "wifi" || categoryId == "statusbar_wifi") {
+            return context.getString(R.string.component_wifi_icons)
+        }
+        return rawName.replace(WIFI_WORD_REGEX, "Wi-Fi")
+    }
 
     suspend fun fetchThemes(forceRefresh: Boolean = false): Result<ThemesResponse> {
         return withContext(Dispatchers.IO) {
@@ -132,12 +141,12 @@ class ThemeRepository(private val context: Context) {
     }
 
     fun hasDiskCache(): Boolean = cachedResponse != null || cacheFile.exists()
-    
+
     private fun parseThemesResponse(jsonStr: String): ThemesResponse {
         val json = JSONObject(jsonStr)
         val version = json.optInt("version", 0)
         val lastUpdated = json.optString("lastUpdated", "")
-        
+
         val themes = mutableListOf<Theme>()
         val themesArr = json.optJSONArray("themes")
         if (themesArr != null) {
@@ -146,17 +155,21 @@ class ThemeRepository(private val context: Context) {
                 themes.add(parseTheme(themeObj))
             }
         }
-        
+
         val categories = mutableListOf<ThemeCategory>()
         val catArr = json.optJSONArray("categories")
         if (catArr != null) {
             for (i in 0 until catArr.length()) {
                 val catObj = catArr.getJSONObject(i)
-                categories.add(ThemeCategory(
-                   id = catObj.optString("id"),
-                   name = catObj.optString("name"),
-                   icon = catObj.optString("icon", "palette")
-                ))
+                val catId = catObj.optString("id")
+                val catName = normalizeCategoryName(catId, catObj.optString("name"))
+                categories.add(
+                    ThemeCategory(
+                        id = catId,
+                        name = catName,
+                        icon = catObj.optString("icon", "palette")
+                    )
+                )
             }
         }
 
@@ -165,13 +178,16 @@ class ThemeRepository(private val context: Context) {
         if (compArr != null) {
             for (i in 0 until compArr.length()) {
                 val compObj = compArr.getJSONObject(i)
-                components.add(ThemeComponent(
-                    id = compObj.optString("id"),
-                    name = compObj.optString("name"),
-                    description = compObj.optString("description"),
-                    targetPackage = compObj.optString("targetPackage"),
-                    icon = compObj.optString("icon", "palette")
-                ))
+                val compId = compObj.optString("id")
+                components.add(
+                    ThemeComponent(
+                        id = compId,
+                        name = normalizeCategoryName(compId, compObj.optString("name")),
+                        description = compObj.optString("description").replace(WIFI_WORD_REGEX, "Wi-Fi"),
+                        targetPackage = compObj.optString("targetPackage"),
+                        icon = compObj.optString("icon", "palette")
+                    )
+                )
             }
         }
 
@@ -184,7 +200,7 @@ class ThemeRepository(private val context: Context) {
         if (overlayArr != null) {
             for (i in 0 until overlayArr.length()) {
                 val obj = overlayArr.getJSONObject(i)
-                
+
                 val targets = mutableListOf<String>()
                 val targetsArr = obj.optJSONArray("targets")
                 if (targetsArr != null) {
@@ -192,19 +208,21 @@ class ThemeRepository(private val context: Context) {
                         targets.add(targetsArr.getString(j))
                     }
                 }
-                
-                overlays.add(ThemeOverlay(
-                    componentId = obj.optString("componentId"),
-                    packageName = obj.optString("packageName"),
-                    targetPackage = obj.optString("targetPackage"),
-                    targets = targets,
-                    downloadUrl = obj.optString("downloadUrl"),
-                    fileSize = obj.optLong("fileSize", 0),
-                    enabled = obj.optBoolean("enabled", true)
-                ))
+
+                overlays.add(
+                    ThemeOverlay(
+                        componentId = obj.optString("componentId"),
+                        packageName = obj.optString("packageName"),
+                        targetPackage = obj.optString("targetPackage"),
+                        targets = targets,
+                        downloadUrl = obj.optString("downloadUrl"),
+                        fileSize = obj.optLong("fileSize", 0),
+                        enabled = obj.optBoolean("enabled", true)
+                    )
+                )
             }
         }
-        
+
         val tags = mutableListOf<String>()
         val tagsArr = json.optJSONArray("tags")
         if (tagsArr != null) {
@@ -212,7 +230,7 @@ class ThemeRepository(private val context: Context) {
                 tags.add(tagsArr.getString(i))
             }
         }
-        
+
         val previews = mutableListOf<String>()
         val prevArr = json.optJSONArray("previewImages")
         if (prevArr != null) {
@@ -223,8 +241,8 @@ class ThemeRepository(private val context: Context) {
 
         return Theme(
             id = json.optString("id"),
-            name = json.optString("name"),
-            description = json.optString("description"),
+            name = json.optString("name").replace(WIFI_WORD_REGEX, "Wi-Fi"),
+            description = json.optString("description").replace(WIFI_WORD_REGEX, "Wi-Fi"),
             author = json.optString("author"),
             version = json.optString("version"),
             versionCode = json.optInt("versionCode"),
@@ -238,26 +256,26 @@ class ThemeRepository(private val context: Context) {
             supportsRegionSampling = json.optBoolean("supportsRegionSampling", false)
         )
     }
-    
+
     suspend fun getThemes(forceRefresh: Boolean = false): Result<List<Theme>> {
         return fetchThemes(forceRefresh).map { it.themes }
     }
-    
+
     suspend fun getCategories(forceRefresh: Boolean = false): Result<List<ThemeCategory>> {
         return fetchThemes(forceRefresh).map { it.categories }
     }
-    
+
     suspend fun getThemesByCategory(
-        categoryId: String, 
+        categoryId: String,
         forceRefresh: Boolean = false
     ): Result<List<Theme>> {
         return getThemes(forceRefresh).map { themes ->
             themes.filter { it.category == categoryId }
         }
     }
-    
+
     suspend fun searchThemes(
-        query: String, 
+        query: String,
         forceRefresh: Boolean = false
     ): Result<List<Theme>> {
         return getThemes(forceRefresh).map { themes ->
@@ -270,7 +288,7 @@ class ThemeRepository(private val context: Context) {
             }
         }
     }
-    
+
     fun getInstalledVersionCode(packageName: String): Int? {
         return try {
             val packageInfo = context.packageManager.getPackageInfo(packageName, 0)
@@ -279,30 +297,33 @@ class ThemeRepository(private val context: Context) {
             null
         }
     }
-    
+
     fun isThemeInstalled(packageName: String): Boolean {
         return getInstalledVersionCode(packageName) != null
     }
-    
+
     fun clearCache() {
         cachedResponse = null
         lastFetchTime = 0
     }
-    
+
     fun getInstalledThirdPartyThemes(storeThemePackages: Set<String>): List<Theme> {
         val themes = mutableListOf<Theme>()
-        
+        val localOverlayDesc = context.getString(R.string.local_theme_overlay_desc)
+        val manualPkgDesc = context.getString(R.string.manual_theme_package_desc)
+        val thirdPartyAuthor = context.getString(R.string.third_party_author)
+
         try {
             val pm = context.packageManager
             val installedPackages = pm.getInstalledPackages(PackageManager.GET_META_DATA)
-            
+
             for (packageInfo in installedPackages) {
                 val packageName = packageInfo.packageName
-                
+
                 if (storeThemePackages.contains(packageName)) continue
-                
+
                 if (packageInfo.applicationInfo?.enabled == false) continue
-                
+
                 val overlayCategory = packageInfo.overlayCategory
                 val isRroTheme = packageInfo.isOverlayPackage() &&
                         overlayCategory != null &&
@@ -322,8 +343,8 @@ class ThemeRepository(private val context: Context) {
                         Theme(
                             id = "local_$packageName",
                             name = appLabel,
-                            description = "Locally installed theme overlay",
-                            author = "Third-party",
+                            description = localOverlayDesc,
+                            author = thirdPartyAuthor,
                             version = packageInfo.versionName ?: "1.0",
                             versionCode = packageInfo.longVersionCode.toInt(),
                             minSdk = packageInfo.applicationInfo?.minSdkVersion ?: 31,
@@ -358,8 +379,8 @@ class ThemeRepository(private val context: Context) {
                         Theme(
                             id = "local_$packageName",
                             name = appLabel,
-                            description = "Manually installed theme package",
-                            author = "Third-party",
+                            description = manualPkgDesc,
+                            author = thirdPartyAuthor,
                             version = packageInfo.versionName ?: "1.0",
                             versionCode = packageInfo.longVersionCode.toInt(),
                             minSdk = packageInfo.applicationInfo?.minSdkVersion ?: 31,
@@ -386,42 +407,42 @@ class ThemeRepository(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to scan for third-party themes", e)
         }
-        
+
         return themes
     }
-    
+
     private fun isThemePackage(metaData: android.os.Bundle?): Boolean {
         return metaData?.containsKey("axion_theme") == true
     }
-    
+
     private fun getThemeTargets(metaData: android.os.Bundle?): List<String> {
         if (metaData == null) return listOf("android", "systemui")
-        
+
         val targetsString = metaData.getString("axion_theme")
         if (!targetsString.isNullOrBlank()) {
             return targetsString.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         }
-        
+
         return listOf("android", "systemui")
     }
-    
+
     suspend fun getInstalledIconPacks(): List<IconPack> = withContext(Dispatchers.IO) {
         val iconPacks = mutableListOf<IconPack>()
         val pm = context.packageManager
-        
+
         val intentActions = listOf(
             "org.adw.launcher.THEMES",
             "com.teslacoilsw.launcher.THEME"
         )
-        
+
         val seenPackages = mutableSetOf<String>()
-        
+
         for (action in intentActions) {
             val intent = Intent(action)
             val formatList = pm.queryIntentActivities(intent, PackageManager.GET_META_DATA)
-            
-            android.util.Log.d("ThemeRepository", "Icon pack query for action $action found ${formatList.size} packages")
-            
+
+            Log.d(TAG, "Icon pack query for action $action found ${formatList.size} packages")
+
             for (resolveInfo in formatList) {
                 val packageName = resolveInfo.activityInfo.packageName
                 if (packageName !in seenPackages) {
@@ -429,22 +450,21 @@ class ThemeRepository(private val context: Context) {
                         val appInfo = pm.getApplicationInfo(packageName, 0)
                         val label = pm.getApplicationLabel(appInfo).toString()
                         val icon = pm.getApplicationIcon(appInfo)
-                        
+
                         iconPacks.add(IconPack(packageName, label, icon))
                         seenPackages.add(packageName)
-                        android.util.Log.d("ThemeRepository", "Added icon pack: $label ($packageName)")
+                        Log.d(TAG, "Added icon pack: $label ($packageName)")
                     } catch (e: Exception) {
-                        android.util.Log.e("ThemeRepository", "Failed to load icon pack $packageName", e)
+                        Log.e(TAG, "Failed to load icon pack $packageName", e)
                     }
                 }
             }
         }
-        
-        android.util.Log.d("ThemeRepository", "Total icon packs found: ${iconPacks.size}")
-        
+
+        Log.d(TAG, "Total icon packs found: ${iconPacks.size}")
+
         val sortedPacks = iconPacks.sortedBy { it.label }
-        
-        listOf(IconPack("", "System Default", null)) + sortedPacks
+
+        listOf(IconPack("", context.getString(R.string.system_default_icon_pack_label), null)) + sortedPacks
     }
-    
 }

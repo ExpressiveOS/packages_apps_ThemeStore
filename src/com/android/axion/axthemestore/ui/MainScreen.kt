@@ -32,26 +32,40 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,13 +85,18 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.android.axion.axthemestore.R
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
+import com.android.axion.compose.expressive.ExpressiveEmptyState
 import com.android.axion.compose.expressive.ExpressiveFloatingToolbar
 import com.android.axion.compose.expressive.ExpressiveMorphButton
+import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
 import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.ExpressiveSnackbarHost
 import com.android.axion.compose.expressive.ExpressiveToolbarIconButton
 import com.android.axion.compose.expressive.rememberExpressiveHaptics
 import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.scaffold.AxionScaffold
 
 private enum class TopLevelDestination(
     val route: String,
@@ -91,17 +110,43 @@ private enum class TopLevelDestination(
 }
 
 @Composable
-fun MainScreen(viewModel: ThemeStoreViewModel) {
+fun MainScreen(
+    viewModel: ThemeStoreViewModel,
+    onExit: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
     val reducedMotion = rememberExpressiveReducedMotion()
     val haptics = rememberExpressiveHaptics()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.feedbackEvents.collect { event ->
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = event.actionLabel,
+                withDismissAction = true,
+                duration = if (event.actionLabel != null) {
+                    SnackbarDuration.Long
+                } else {
+                    SnackbarDuration.Short
+                },
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                event.onAction?.invoke()
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.checkInstallStates()
+                viewModel.loadThemedIconStyle()
+                viewModel.loadSystemOverlayPackages()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -115,6 +160,7 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 viewModel.loadThemes(forceRefresh = true)
                 viewModel.loadIconPacks()
+                viewModel.loadSystemOverlayPackages()
             }
         }
 
@@ -133,8 +179,16 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val topLevelRoutes = TopLevelDestination.entries.map { it.route }.toSet()
-    val showFloatingToolbar = currentRoute == null || currentRoute in topLevelRoutes
+    val topLevelRoutes = remember { TopLevelDestination.entries.map { it.route }.toSet() }
+    val searchBlockingToolbar = currentRoute == TopLevelDestination.THEMES.route && isSearchActive
+    val showFloatingToolbar =
+        (currentRoute == null || currentRoute in topLevelRoutes) && !searchBlockingToolbar
+
+    val topLevelBack: () -> Unit = {
+        if (!navController.popBackStack()) {
+            onExit()
+        }
+    }
 
     val motionScheme = MaterialTheme.motionScheme
     val spatialEnter: EnterTransition = if (reducedMotion) {
@@ -152,6 +206,10 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
 
     fun navigateTopLevel(destination: TopLevelDestination) {
         if (currentRoute == destination.route) return
+        if (isSearchActive) {
+            isSearchActive = false
+            viewModel.searchThemes("")
+        }
         haptics.performStepTick()
         navController.navigate(destination.route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -175,6 +233,9 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
             composable(TopLevelDestination.THEMES.route) {
                 ThemeStoreScreen(
                     viewModel = viewModel,
+                    isSearchActive = isSearchActive,
+                    onSearchActiveChange = { isSearchActive = it },
+                    onBackClick = topLevelBack,
                     onThemeClick = { theme ->
                         haptics.performConfirm()
                         navController.navigate("detail/${theme.id}")
@@ -190,21 +251,23 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
             }
 
             composable(TopLevelDestination.ICON_PACKS.route) {
-                IconPackListScreen(viewModel = viewModel)
+                IconPackListScreen(
+                    viewModel = viewModel,
+                    onBackClick = topLevelBack,
+                )
             }
 
             composable(TopLevelDestination.SYSTEM_THEMES.route) {
-                SystemThemePackagesScreen(viewModel = viewModel)
+                SystemThemePackagesScreen(
+                    viewModel = viewModel,
+                    onBackClick = topLevelBack,
+                )
             }
 
             composable(TopLevelDestination.INSTALLED.route) {
                 InstalledComponentsScreen(
                     viewModel = viewModel,
-                    onBackClick = if (navController.previousBackStackEntry != null) {
-                        { navController.popBackStack() }
-                    } else {
-                        null
-                    },
+                    onBackClick = topLevelBack,
                 )
             }
 
@@ -213,14 +276,19 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
                 arguments = listOf(navArgument("categoryId") { type = NavType.StringType }),
             ) { backStackEntry ->
                 val categoryId = backStackEntry.arguments?.getString("categoryId")
-                categoryId?.let {
+                if (categoryId != null) {
                     CategoryThemesScreen(
-                        categoryId = it,
+                        categoryId = categoryId,
                         viewModel = viewModel,
                         onThemeClick = { theme ->
                             haptics.performConfirm()
                             navController.navigate("detail/${theme.id}")
                         },
+                        onBackClick = { navController.popBackStack() },
+                    )
+                } else {
+                    ThemeDetailFallbackScreen(
+                        isLoading = false,
                         onBackClick = { navController.popBackStack() },
                     )
                 }
@@ -234,14 +302,36 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val theme = uiState.themes.find { it.id == themeId }
 
-                theme?.let {
+                if (theme != null) {
                     ThemeDetailScreen(
-                        theme = it,
+                        theme = theme,
                         viewModel = viewModel,
+                        onBackClick = { navController.popBackStack() },
+                    )
+                } else {
+                    ThemeDetailFallbackScreen(
+                        isLoading = uiState.isLoading,
                         onBackClick = { navController.popBackStack() },
                     )
                 }
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .imePadding()
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = if (showFloatingToolbar) {
+                        ThemeStoreTokens.floatingToolbarBottomPadding()
+                    } else {
+                        ThemeStoreTokens.navigationBarBottomPadding()
+                    },
+                ),
+        ) {
+            ExpressiveSnackbarHost(hostState = snackbarHostState)
         }
 
         Box(
@@ -276,6 +366,53 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
                         onSelectDestination = ::navigateTopLevel,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeDetailFallbackScreen(
+    isLoading: Boolean,
+    onBackClick: () -> Unit,
+) {
+    AxionScaffold(
+        title = stringResource(R.string.themes),
+        onBackClick = onBackClick,
+        collapsedByDefault = true,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { paddingValues ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isLoading) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    ExpressiveMorphLoadingIndicator(
+                        size = 56.dp,
+                        contained = true,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(R.string.loading_themes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                ExpressiveEmptyState(
+                    icon = Icons.Rounded.ErrorOutline,
+                    title = stringResource(R.string.theme_not_found),
+                    description = stringResource(R.string.theme_not_found_desc),
+                    actionLabel = stringResource(R.string.go_back),
+                    onAction = onBackClick,
+                    isError = true,
+                )
             }
         }
     }

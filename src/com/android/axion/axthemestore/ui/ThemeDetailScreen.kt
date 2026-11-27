@@ -22,10 +22,14 @@
 
 package com.android.axion.axthemestore.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,13 +39,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
@@ -52,14 +61,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Update
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -67,20 +82,36 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,16 +136,16 @@ import com.android.axion.compose.expressive.ExpressiveMorphContainer
 import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
 import com.android.axion.compose.expressive.ExpressiveShapePreset
 import com.android.axion.compose.expressive.ExpressiveWavyLinearProgress
+import com.android.axion.compose.expressive.rememberExpressiveHaptics
 import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
 import com.android.axion.compose.preferences.ExpressiveSwitch
-import com.android.axion.compose.preferences.PreferenceGroup
 import com.android.axion.compose.preferences.LocalPreferencePosition
+import com.android.axion.compose.preferences.PreferenceGroup
 import com.android.axion.compose.preferences.preferenceShape
 import com.android.axion.compose.scaffold.AxionLargeTopAppBar
 import com.android.axion.compose.scaffold.ExpressiveBackButton
 import com.android.axion.compose.theme.EmphasizedTabularStyle
 import com.android.axion.compose.theme.withTabularNums
-import androidx.compose.animation.core.snap
 
 @Composable
 fun ThemeDetailScreen(
@@ -127,6 +158,8 @@ fun ThemeDetailScreen(
     val pendingChanges by viewModel.pendingComponentChanges.collectAsStateWithLifecycle()
     val hasPendingChanges = pendingChanges.containsKey(theme.id)
     val reducedMotion = rememberExpressiveReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
+    var fullscreenPreviewPage by rememberSaveable(theme.id) { mutableStateOf<Int?>(null) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
         snapAnimationSpec = if (reducedMotion) {
@@ -184,11 +217,30 @@ fun ThemeDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(
+                    start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
+                    end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp,
+                    top = paddingValues.calculateTopPadding() + 8.dp,
+                    bottom = paddingValues.calculateBottomPadding() + 16.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (installState is ThemeInstallState.Error) {
+                InlineErrorRetryBanner(
+                    message = installState.message,
+                    onRetry = {
+                        viewModel.clearError(theme.id)
+                        if (theme.isUiStyle) {
+                            viewModel.applyTheme(theme)
+                        } else {
+                            viewModel.downloadTheme(theme)
+                        }
+                    },
+                    onDismiss = { viewModel.clearError(theme.id) },
+                )
+            }
+
             // Bento Hero Preview Stage
             Box(
                 modifier = Modifier
@@ -203,7 +255,11 @@ fun ThemeDetailScreen(
                         .aspectRatio(16f / 9f)
                         .clip(ThemeStoreTokens.BentoStageShape),
                 ) {
-                    DetailPreviewBox(theme = theme, installState = installState)
+                    DetailPreviewBox(
+                        theme = theme,
+                        installState = installState,
+                        onOpenFullscreen = { page -> fullscreenPreviewPage = page },
+                    )
                 }
             }
 
@@ -229,7 +285,7 @@ fun ThemeDetailScreen(
                         if (theme.author.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "by ${theme.author}",
+                                text = stringResource(R.string.theme_by_author, theme.author),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -256,7 +312,7 @@ fun ThemeDetailScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (theme.version.isNotEmpty()) {
-                            MetadataPill(text = "v${theme.version}")
+                            MetadataPill(text = stringResource(R.string.version_format, theme.version))
                         }
                         if (theme.totalFileSize > 0) {
                             MetadataPill(text = theme.totalFileSize.formatFileSize())
@@ -345,6 +401,85 @@ fun ThemeDetailScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
     }
+
+    val activeFullscreenPage = fullscreenPreviewPage
+    if (activeFullscreenPage != null && theme.previewImages.isNotEmpty()) {
+        FullscreenPreviewDialog(
+            themeName = theme.name,
+            previewImages = theme.previewImages,
+            initialPage = activeFullscreenPage.coerceIn(0, theme.previewImages.lastIndex),
+            onDismiss = { fullscreenPreviewPage = null },
+        )
+    }
+}
+
+@Composable
+private fun InlineErrorRetryBanner(
+    message: String,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ThemeStoreTokens.BentoCardShape)
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = stringResource(R.string.error_prefix, message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.dismiss),
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 8.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            ExpressiveMorphButton(
+                onClick = onRetry,
+                selected = true,
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ) {
+                Text(stringResource(R.string.retry))
+            }
+        }
+    }
 }
 
 @Composable
@@ -393,7 +528,7 @@ private fun ComponentOverlayItem(overlay: ThemeOverlay) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = getComponentDisplayName(overlay.componentId),
+                text = componentDisplayName(overlay.componentId),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -413,29 +548,34 @@ private fun ComponentOverlayItem(overlay: ThemeOverlay) {
     }
 }
 
-private fun getComponentDisplayName(componentId: String): String {
+@Composable
+private fun componentDisplayName(componentId: String): String {
     return when (componentId) {
-        "statusbar_wifi", "wifi" -> "WiFi Icons"
-        "statusbar_signal", "signal" -> "Signal Icons"
-        "android" -> "Android Framework"
-        "systemui", "systemui_icons" -> "System UI"
-        "ui_qs" -> "QuickSettings Style"
-        "ui_volume" -> "Volume Panel Style"
-        "ui_style" -> "UI Style"
-        else -> componentId.replaceFirstChar { it.uppercase() }
+        "statusbar_wifi", "wifi" -> stringResource(R.string.component_wifi_icons)
+        "statusbar_signal", "signal" -> stringResource(R.string.component_signal_icons)
+        "android" -> stringResource(R.string.component_android_framework)
+        "systemui", "systemui_icons" -> stringResource(R.string.component_systemui)
+        "ui_qs" -> stringResource(R.string.component_qs_style)
+        "ui_volume" -> stringResource(R.string.component_volume_style)
+        "ui_style" -> stringResource(R.string.ui_style)
+        "back_gesture" -> stringResource(R.string.component_back_gesture)
+        "charging_animation" -> stringResource(R.string.component_charging_animation)
+        "battery_style" -> stringResource(R.string.component_battery_style)
+        else -> componentId.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 }
 
-private fun getComponentDescription(componentId: String): String {
+@Composable
+private fun componentDescription(componentId: String): String {
     return when (componentId) {
-        "statusbar_wifi", "wifi" -> "WiFi signal indicators in status bar"
-        "statusbar_signal", "signal" -> "Mobile network indicators in status bar"
-        "android" -> "Core Android framework icons"
-        "systemui", "systemui_icons" -> "Status bar and quick settings icons"
-        "ui_qs" -> "QuickSettings tiles and brightness slider style"
-        "ui_volume" -> "Volume panel appearance"
-        "ui_style" -> "Overall UI appearance"
-        else -> "Theme component"
+        "statusbar_wifi", "wifi" -> stringResource(R.string.component_wifi_icons_desc)
+        "statusbar_signal", "signal" -> stringResource(R.string.component_signal_icons_desc)
+        "android" -> stringResource(R.string.component_android_framework_desc)
+        "systemui", "systemui_icons" -> stringResource(R.string.component_systemui_desc)
+        "ui_qs" -> stringResource(R.string.component_qs_style_desc)
+        "ui_volume" -> stringResource(R.string.component_volume_style_desc)
+        "ui_style" -> stringResource(R.string.component_ui_style_desc)
+        else -> stringResource(R.string.component_generic_desc)
     }
 }
 
@@ -478,7 +618,7 @@ private fun ComponentSelectionItem(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = getComponentDisplayName(componentId),
+                text = componentDisplayName(componentId),
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isEnabled) {
                     MaterialTheme.colorScheme.onSecondaryContainer
@@ -488,16 +628,20 @@ private fun ComponentSelectionItem(
             )
             if (currentSource != null) {
                 Text(
-                    text = "Currently from: $currentSource",
+                    text = stringResource(R.string.currently_from_source, currentSource),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
+                    color = if (isEnabled) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             } else {
                 Text(
-                    text = getComponentDescription(componentId),
+                    text = componentDescription(componentId),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isEnabled) {
-                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -517,10 +661,41 @@ private fun ComponentSelectionItem(
             Icon(
                 imageVector = if (isEnabled) Icons.Rounded.Check else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                tint = if (isEnabled) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                },
                 modifier = Modifier.size(22.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ActiveThemeStatusBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.theme_currently_applied),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
     }
 }
 
@@ -541,29 +716,16 @@ private fun InstallSection(
         if (theme.isUiStyle) {
             when (installState) {
                 is ThemeInstallState.Installed -> {
-                    ExpressiveMorphButton(
-                        onClick = {},
-                        enabled = false,
-                        selected = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                    ) {
-                        Text(stringResource(R.string.active))
-                    }
+                    ActiveThemeStatusBadge()
                 }
                 is ThemeInstallState.Error -> {
                     ErrorActionSection(
-                        message = installState.message ?: "",
+                        message = installState.message,
                         onRetry = {
                             onClearError()
                             onApplyClick()
                         },
+                        onDismiss = onClearError,
                     )
                 }
                 else -> {
@@ -624,7 +786,7 @@ private fun InstallSection(
                 ) {
                     if (hasUpdate) {
                         ExpressiveMorphButton(
-                            onClick = onInstallClick,
+                            onClick = onDownloadClick,
                             selected = true,
                             containerColor = MaterialTheme.colorScheme.tertiary,
                             contentColor = MaterialTheme.colorScheme.onTertiary,
@@ -659,7 +821,9 @@ private fun InstallSection(
                             onClick = onUninstallClick,
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error,
                             ),
@@ -677,7 +841,7 @@ private fun InstallSection(
                 val hasUpdate = theme.hasUpdate(installState.installedVersionCode)
                 if (hasUpdate) {
                     ExpressiveMorphButton(
-                        onClick = onInstallClick,
+                        onClick = onDownloadClick,
                         selected = true,
                         containerColor = MaterialTheme.colorScheme.tertiary,
                         contentColor = MaterialTheme.colorScheme.onTertiary,
@@ -706,23 +870,7 @@ private fun InstallSection(
                                 Text(stringResource(R.string.apply_changes))
                             }
                         } else {
-                            ExpressiveMorphButton(
-                                onClick = {},
-                                selected = false,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                hapticOnClick = false,
-                                modifier = Modifier.fillMaxWidth(),
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                            ) {
-                                Text(stringResource(R.string.active))
-                            }
+                            ActiveThemeStatusBadge()
                         }
 
                         Row(
@@ -733,7 +881,9 @@ private fun InstallSection(
                                 onClick = onDisableClick,
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
@@ -748,7 +898,9 @@ private fun InstallSection(
                                 onClick = onUninstallClick,
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = MaterialTheme.colorScheme.error,
                                 ),
@@ -826,7 +978,7 @@ private fun InstallSection(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     ExpressiveMorphButton(
-                        onClick = onInstallClick,
+                        onClick = onDownloadClick,
                         selected = true,
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = {
@@ -849,6 +1001,7 @@ private fun InstallSection(
                         onClearError()
                         onDownloadClick()
                     },
+                    onDismiss = onClearError,
                 )
             }
         }
@@ -859,6 +1012,7 @@ private fun InstallSection(
 private fun ErrorActionSection(
     message: String,
     onRetry: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -866,20 +1020,36 @@ private fun ErrorActionSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        ExpressiveMorphButton(
-            onClick = onRetry,
-            selected = true,
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.retry))
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = CircleShape,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.cancel),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                )
+            }
+            ExpressiveMorphButton(
+                onClick = onRetry,
+                selected = true,
+                modifier = Modifier.weight(1f),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ) {
+                Text(stringResource(R.string.retry))
+            }
         }
     }
 }
@@ -888,10 +1058,13 @@ private fun ErrorActionSection(
 private fun DetailPreviewBox(
     theme: Theme,
     installState: ThemeInstallState,
+    onOpenFullscreen: (Int) -> Unit,
 ) {
     val packageName = theme.overlays.firstOrNull()?.packageName ?: ""
     val category = theme.category.ifEmpty { theme.overlays.firstOrNull()?.componentId ?: "" }
     val context = LocalContext.current
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val haptics = rememberExpressiveHaptics()
     val resIds = remember(packageName) { previewResIdsFor(context, packageName) }
     val isInstalled = installState is ThemeInstallState.Installed ||
         installState is ThemeInstallState.InstalledInactive
@@ -955,17 +1128,72 @@ private fun DetailPreviewBox(
                 }
             }
             theme.previewImages.isNotEmpty() -> {
-                val pagerState = rememberPagerState(pageCount = { theme.previewImages.size })
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                    AsyncNetworkImage(
-                        url = theme.previewImages[page],
-                        contentDescription = theme.name,
-                        contentScale = ContentScale.Crop,
+                val pageCount = theme.previewImages.size
+                val pagerState = rememberPagerState(pageCount = { pageCount })
+                val pageAnnouncement = stringResource(
+                    R.string.preview_page_indicator,
+                    pagerState.currentPage + 1,
+                    pageCount,
+                )
+                val zoomLabel = stringResource(R.string.tap_to_zoom_preview)
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    HorizontalPager(
+                        state = pagerState,
                         modifier = Modifier.fillMaxSize(),
-                    )
+                    ) { page ->
+                        val screenshotDesc = stringResource(
+                            R.string.theme_preview_screenshot_desc,
+                            theme.name,
+                            page + 1,
+                            pageCount,
+                        )
+                        AsyncNetworkImage(
+                            url = theme.previewImages[page],
+                            contentDescription = screenshotDesc,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = zoomLabel,
+                                    onClick = {
+                                        haptics.performStepTick()
+                                        onOpenFullscreen(page)
+                                    },
+                                ),
+                        )
+                    }
+
+                    // Subtle zoom affordance badge
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.52f))
+                            .padding(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ZoomIn,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    // Pager dots + TalkBack live page announcement
+                    if (pageCount > 1) {
+                        PreviewPagerIndicator(
+                            pageCount = pageCount,
+                            currentPage = pagerState.currentPage,
+                            reducedMotion = reducedMotion,
+                            announcement = pageAnnouncement,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 10.dp),
+                        )
+                    }
                 }
             }
             isInstalled && packageName.isNotEmpty() -> {
@@ -989,6 +1217,209 @@ private fun DetailPreviewBox(
                         modifier = Modifier.size(36.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewPagerIndicator(
+    pageCount: Int,
+    currentPage: Int,
+    reducedMotion: Boolean,
+    announcement: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.52f))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = announcement
+                liveRegion = LiveRegionMode.Polite
+            },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(pageCount) { index ->
+            val selected = index == currentPage
+            val width by animateDpAsState(
+                targetValue = if (selected) 18.dp else 6.dp,
+                animationSpec = if (reducedMotion) {
+                    snap()
+                } else {
+                    MaterialTheme.motionScheme.fastSpatialSpec()
+                },
+                label = "DetailPagerDotWidth",
+            )
+            Box(
+                modifier = Modifier
+                    .size(width = width, height = 6.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) Color.White else Color.White.copy(alpha = 0.45f),
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullscreenPreviewDialog(
+    themeName: String,
+    previewImages: List<String>,
+    initialPage: Int,
+    onDismiss: () -> Unit,
+) {
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val haptics = rememberExpressiveHaptics()
+    val pageCount = previewImages.size
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pageCount })
+    val pageLabel = stringResource(
+        R.string.preview_page_indicator,
+        pagerState.currentPage + 1,
+        pageCount,
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.94f)),
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                var zoomScale by remember(page) { mutableFloatStateOf(1f) }
+                var panOffset by remember(page) { mutableStateOf(Offset.Zero) }
+
+                LaunchedEffect(pagerState.currentPage) {
+                    if (pagerState.currentPage != page) {
+                        zoomScale = 1f
+                        panOffset = Offset.Zero
+                    }
+                }
+
+                val screenshotDesc = stringResource(
+                    R.string.theme_preview_screenshot_desc,
+                    themeName,
+                    page + 1,
+                    pageCount,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(page) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    haptics.performStepTick()
+                                    if (zoomScale > 1.05f) {
+                                        zoomScale = 1f
+                                        panOffset = Offset.Zero
+                                    } else {
+                                        zoomScale = 2.5f
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(page) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                                zoomScale = nextScale
+                                if (nextScale <= 1f) {
+                                    panOffset = Offset.Zero
+                                } else {
+                                    val maxX = (size.width * (nextScale - 1f)) / 2f
+                                    val maxY = (size.height * (nextScale - 1f)) / 2f
+                                    panOffset = Offset(
+                                        x = (panOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                        y = (panOffset.y + pan.y).coerceIn(-maxY, maxY),
+                                    )
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncNetworkImage(
+                        url = previewImages[page],
+                        contentDescription = screenshotDesc,
+                        contentScale = ContentScale.Fit,
+                        overrideSize = null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = zoomScale
+                                scaleY = zoomScale
+                                translationX = panOffset.x
+                                translationY = panOffset.y
+                            },
+                    )
+                }
+            }
+
+            // Top bar with localized Close button (>= 48dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = pageLabel,
+                        style = EmphasizedTabularStyle(MaterialTheme.typography.labelLargeEmphasized),
+                        color = Color.White,
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.performStepTick()
+                        onDismiss()
+                    },
+                    modifier = Modifier.size(48.dp),
+                    shape = IconButtonDefaults.smallRoundShape,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.65f),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.close_preview),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+
+            if (pageCount > 1) {
+                PreviewPagerIndicator(
+                    pageCount = pageCount,
+                    currentPage = pagerState.currentPage,
+                    reducedMotion = reducedMotion,
+                    announcement = pageLabel,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp),
+                )
             }
         }
     }

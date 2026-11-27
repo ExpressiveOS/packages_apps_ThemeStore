@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,7 +22,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -31,7 +30,7 @@ import com.android.axion.axthemestore.ui.theme.AxThemeStoreTheme
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 
 class MainActivity : ComponentActivity() {
-    
+
     private val viewModel: ThemeStoreViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,9 +41,12 @@ class MainActivity : ComponentActivity() {
             AxThemeStoreTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.surface
+                    color = MaterialTheme.colorScheme.surface,
                 ) {
-                    MainScreen(viewModel = viewModel)
+                    MainScreen(
+                        viewModel = viewModel,
+                        onExit = { finish() },
+                    )
                 }
             }
         }

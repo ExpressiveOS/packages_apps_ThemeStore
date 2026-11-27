@@ -22,6 +22,7 @@
 
 package com.android.axion.axthemestore.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.animateDpAsState
@@ -43,13 +44,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,7 +64,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -72,6 +77,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -80,7 +86,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -101,13 +106,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -130,6 +137,7 @@ import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 import com.android.axion.compose.expressive.ExpressiveMorphButton
 import com.android.axion.compose.expressive.ExpressiveMorphContainer
 import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
+import com.android.axion.compose.expressive.ExpressiveSearchBar
 import com.android.axion.compose.expressive.ExpressiveSegmentOption
 import com.android.axion.compose.expressive.ExpressiveSegmentedButtonRow
 import com.android.axion.compose.expressive.ExpressiveShapePreset
@@ -157,12 +165,14 @@ fun ThemeStoreScreen(
     onThemeClick: (Theme) -> Unit,
     onNavigateToCategory: (String) -> Unit = {},
     onNavigateToInstalledComponents: () -> Unit = {},
+    isSearchActive: Boolean = false,
+    onSearchActiveChange: (Boolean) -> Unit = {},
+    onBackClick: (() -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val themeStates by viewModel.themeStates.collectAsStateWithLifecycle()
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var isSearchActive by rememberSaveable { mutableStateOf(false) }
 
     if (isSearchActive) {
         SearchScreen(
@@ -173,7 +183,7 @@ fun ThemeStoreScreen(
                 viewModel.searchThemes(it)
             },
             onBack = {
-                isSearchActive = false
+                onSearchActiveChange(false)
                 searchQuery = ""
                 viewModel.searchThemes("")
             },
@@ -185,9 +195,11 @@ fun ThemeStoreScreen(
         BrowseScreen(
             uiState = uiState,
             themeStates = themeStates,
-            onSearchClick = { isSearchActive = true },
+            onBackClick = onBackClick,
+            onSearchClick = { onSearchActiveChange(true) },
             onRefresh = { viewModel.loadThemes(forceRefresh = true) },
             onThemeClick = onThemeClick,
+            onQuickAction = { theme -> viewModel.performQuickAction(theme, onThemeClick) },
             onNavigateToCategory = onNavigateToCategory,
             onNavigateToInstalledComponents = onNavigateToInstalledComponents,
         )
@@ -203,6 +215,7 @@ fun CategoryThemesScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val themeStates by viewModel.themeStates.collectAsStateWithLifecycle()
+    val layoutDirection = LocalLayoutDirection.current
 
     val category = uiState.categories.find { it.id == categoryId }
     val categoryName = when (categoryId) {
@@ -237,49 +250,69 @@ fun CategoryThemesScreen(
         collapsedByDefault = false,
         containerColor = MaterialTheme.colorScheme.surface,
     ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-        ) {
-            val data = drillData
-            when {
-                uiState.isLoading || data == null -> LoadingState()
-                uiState.error != null -> ErrorState(
-                    message = uiState.error!!,
+        val data = drillData
+        val errorMessage = uiState.error
+        when {
+            uiState.isLoading || data == null -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+            ) {
+                LoadingState()
+            }
+            errorMessage != null -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+            ) {
+                ErrorState(
+                    message = errorMessage,
                     onRetry = { viewModel.loadThemes(forceRefresh = true) },
                 )
-                data.isEmpty -> EmptyState(isSearching = false)
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
+            }
+            data.isEmpty -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+            ) {
+                EmptyState(isSearching = false)
+            }
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
+                    end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp,
+                    top = paddingValues.calculateTopPadding() + 12.dp,
+                    bottom = paddingValues.calculateBottomPadding() + 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                itemsIndexed(
+                    items = data.ungrouped,
+                    key = { _, theme -> theme.id },
+                ) { _, theme ->
+                    ThemeCard(
+                        theme = theme,
+                        installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
+                        onClick = { onThemeClick(theme) },
+                        onQuickAction = { viewModel.performQuickAction(theme, onThemeClick) },
+                    )
+                }
+
+                data.packs.forEach { (pack, packThemes) ->
+                    item(key = "pack_header_$pack") {
+                        PackHeader(pack!!)
+                    }
                     itemsIndexed(
-                        items = data.ungrouped,
-                        key = { _, theme -> theme.id },
+                        items = packThemes,
+                        key = { _, theme -> "${pack}_${theme.id}" },
                     ) { _, theme ->
                         ThemeCard(
                             theme = theme,
                             installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
                             onClick = { onThemeClick(theme) },
+                            onQuickAction = { viewModel.performQuickAction(theme, onThemeClick) },
                         )
-                    }
-
-                    data.packs.forEach { (pack, packThemes) ->
-                        item(key = "pack_header_$pack") {
-                            PackHeader(pack!!)
-                        }
-                        itemsIndexed(
-                            items = packThemes,
-                            key = { _, theme -> "${pack}_${theme.id}" },
-                        ) { _, theme ->
-                            ThemeCard(
-                                theme = theme,
-                                installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
-                                onClick = { onThemeClick(theme) },
-                            )
-                        }
                     }
                 }
             }
@@ -299,12 +332,18 @@ private fun SearchScreen(
 ) {
     val focusRequester = remember { FocusRequester() }
     val haptics = rememberExpressiveHaptics()
+    val navBottomPadding = ThemeStoreTokens.navigationBarBottomPadding()
+
+    BackHandler(onBack = onBack)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            )
+            .imePadding(),
     ) {
         Row(
             modifier = Modifier
@@ -315,62 +354,19 @@ private fun SearchScreen(
         ) {
             ExpressiveBackButton(onClick = onBack)
 
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.search_themes),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester),
-                        )
+            ExpressiveSearchBar(
+                query = searchQuery,
+                onQueryChange = onSearchChange,
+                placeholder = stringResource(R.string.search_themes),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester),
+                onSearch = {
+                    if (searchQuery.isNotBlank()) {
+                        viewModel.searchThemes(searchQuery)
                     }
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                haptics.performStepTick()
-                                onSearchChange("")
-                            },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.clear),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-            }
+                },
+            )
         }
 
         if (themes.isEmpty() && searchQuery.isNotEmpty()) {
@@ -382,7 +378,7 @@ private fun SearchScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 8.dp,
-                    bottom = ThemeStoreTokens.FloatingToolbarClearance,
+                    bottom = navBottomPadding,
                 ),
                 verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing),
             ) {
@@ -400,7 +396,9 @@ private fun SearchScreen(
 
             if (searchHistory.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = navBottomPadding),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
@@ -437,7 +435,7 @@ private fun SearchScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -446,14 +444,17 @@ private fun SearchScreen(
                             style = MaterialTheme.typography.titleSmallEmphasized,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        TextButton(onClick = { viewModel.clearSearchHistory() }) {
+                        TextButton(
+                            onClick = { viewModel.clearSearchHistory() },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
                             Text(stringResource(R.string.clear_all))
                         }
                     }
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = ThemeStoreTokens.FloatingToolbarClearance),
+                        contentPadding = PaddingValues(bottom = navBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing),
                     ) {
                         itemsIndexed(searchHistory) { index, query ->
@@ -467,7 +468,7 @@ private fun SearchScreen(
                                         haptics.performStepTick()
                                         onSearchChange(query)
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
@@ -483,13 +484,16 @@ private fun SearchScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(
-                                    onClick = { viewModel.removeSearchHistoryItem(query) },
-                                    modifier = Modifier.size(36.dp),
+                                    onClick = {
+                                        haptics.performStepTick()
+                                        viewModel.removeSearchHistoryItem(query)
+                                    },
+                                    modifier = Modifier.size(48.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.remove),
-                                        modifier = Modifier.size(18.dp),
+                                        contentDescription = stringResource(R.string.remove_search_history, query),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -509,9 +513,11 @@ private fun SearchScreen(
 private fun BrowseScreen(
     uiState: ThemeStoreUiState,
     themeStates: Map<String, ThemeInstallState>,
+    onBackClick: (() -> Unit)?,
     onSearchClick: () -> Unit,
     onRefresh: () -> Unit,
     onThemeClick: (Theme) -> Unit,
+    onQuickAction: (Theme) -> Unit,
     onNavigateToCategory: (String) -> Unit,
     onNavigateToInstalledComponents: () -> Unit,
 ) {
@@ -537,6 +543,11 @@ private fun BrowseScreen(
                 scrollBehavior = scrollBehavior,
                 collapsedByDefault = false,
                 containerColor = MaterialTheme.colorScheme.surface,
+                navigationIcon = if (onBackClick != null) {
+                    { ExpressiveBackButton(onClick = onBackClick) }
+                } else {
+                    {}
+                },
                 actions = {
                     FilledTonalIconButton(
                         onClick = {
@@ -576,22 +587,42 @@ private fun BrowseScreen(
             )
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(top = innerPadding.calculateTopPadding())) {
-            when {
-                uiState.isLoading -> LoadingState()
-                uiState.error != null -> ErrorState(
-                    message = uiState.error!!,
+        val errorMessage = uiState.error
+        when {
+            uiState.isLoading -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                LoadingState()
+            }
+            errorMessage != null -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                ErrorState(
+                    message = errorMessage,
                     onRetry = onRefresh,
                 )
-                uiState.themes.isEmpty() -> EmptyState(isSearching = false)
-                else -> DashboardContent(
-                    uiState = uiState,
-                    themeStates = themeStates,
-                    onThemeClick = onThemeClick,
-                    onNavigateToCategory = onNavigateToCategory,
-                    onNavigateToInstalledComponents = onNavigateToInstalledComponents,
-                )
             }
+            uiState.themes.isEmpty() -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                EmptyState(isSearching = false)
+            }
+            else -> DashboardContent(
+                uiState = uiState,
+                themeStates = themeStates,
+                contentPadding = innerPadding,
+                onRefresh = onRefresh,
+                onThemeClick = onThemeClick,
+                onQuickAction = onQuickAction,
+                onNavigateToCategory = onNavigateToCategory,
+                onNavigateToInstalledComponents = onNavigateToInstalledComponents,
+            )
         }
     }
 }
@@ -617,11 +648,15 @@ private data class ThemePreviewMeta(
 private fun DashboardContent(
     uiState: ThemeStoreUiState,
     themeStates: Map<String, ThemeInstallState>,
+    contentPadding: PaddingValues,
+    onRefresh: () -> Unit,
     onThemeClick: (Theme) -> Unit,
+    onQuickAction: (Theme) -> Unit,
     onNavigateToCategory: (String) -> Unit,
     onNavigateToInstalledComponents: () -> Unit,
 ) {
     val reducedMotion = rememberExpressiveReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
     var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
 
     val themesByCategory = remember(uiState.themes) {
@@ -662,8 +697,20 @@ private fun DashboardContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(top = 4.dp, bottom = ThemeStoreTokens.FloatingToolbarClearance),
+            .padding(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                top = contentPadding.calculateTopPadding() + 4.dp,
+                bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
+            ),
     ) {
+        if (uiState.isOffline) {
+            OfflineRetryBanner(
+                onRetry = onRefresh,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+
         // Connected M3 Expressive Segmented Mode Selector
         ExpressiveSegmentedButtonRow(
             options = primaryModeOptions,
@@ -756,6 +803,7 @@ private fun DashboardContent(
                         themes = installedThemes,
                         themeStates = themeStates,
                         onThemeClick = onThemeClick,
+                        onQuickAction = onQuickAction,
                     )
                 }
 
@@ -765,9 +813,49 @@ private fun DashboardContent(
                         themes = catThemes,
                         themeStates = themeStates,
                         onThemeClick = onThemeClick,
+                        onQuickAction = onQuickAction,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OfflineRetryBanner(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(ThemeStoreTokens.BentoStageShape)
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.WifiOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = stringResource(R.string.offline_mode_banner),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onRetry,
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.retry),
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
         }
     }
 }
@@ -777,6 +865,7 @@ private fun FilteredBentoColumn(
     themes: List<Theme>,
     themeStates: Map<String, ThemeInstallState>,
     onThemeClick: (Theme) -> Unit,
+    onQuickAction: (Theme) -> Unit,
 ) {
     if (themes.isEmpty()) {
         Box(
@@ -801,6 +890,7 @@ private fun FilteredBentoColumn(
                 theme = theme,
                 installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
                 onClick = { onThemeClick(theme) },
+                onQuickAction = { onQuickAction(theme) },
             )
         }
     }
@@ -887,10 +977,18 @@ private fun FeaturedCarousel(
             )
         }
         if (themes.size > 1) {
+            val indicatorDesc = stringResource(
+                R.string.featured_carousel_page_indicator,
+                pagerState.currentPage + 1,
+                themes.size,
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .padding(top = 12.dp)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = indicatorDesc
+                    },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1038,7 +1136,10 @@ private fun SectionHeader(title: String, onSeeAll: (() -> Unit)?) {
             modifier = Modifier.weight(1f, fill = false),
         )
         if (onSeeAll != null) {
-            TextButton(onClick = onSeeAll) {
+            TextButton(
+                onClick = onSeeAll,
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
                 Text(
                     text = stringResource(R.string.see_all),
                     style = MaterialTheme.typography.labelLargeEmphasized,

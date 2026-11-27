@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.data.ThumbnailPreloader
 import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
@@ -46,14 +48,22 @@ fun AsyncNetworkImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    overrideSize: Int? = ThumbnailPreloader.THUMB_PX,
     errorContent: @Composable (() -> Unit)? = null,
 ) {
+    val failedDesc = stringResource(R.string.failed_to_load_image)
     GlideImage(
         model = url,
         contentDescription = contentDescription,
         modifier = modifier,
         contentScale = contentScale,
-        requestBuilderTransform = { it.override(ThumbnailPreloader.THUMB_PX, ThumbnailPreloader.THUMB_PX) },
+        requestBuilderTransform = { builder ->
+            if (overrideSize != null) {
+                builder.override(overrideSize, overrideSize)
+            } else {
+                builder
+            }
+        },
         loading = placeholder {
             Box(
                 modifier = Modifier
@@ -79,7 +89,7 @@ fun AsyncNetworkImage(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.BrokenImage,
-                        contentDescription = "Failed to load image",
+                        contentDescription = failedDesc,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier.size(32.dp),
                     )

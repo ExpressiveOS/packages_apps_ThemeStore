@@ -18,7 +18,6 @@
 
 package com.android.axion.axthemestore.ui
 
-import android.graphics.drawable.Drawable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.snap
@@ -34,6 +33,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,7 +65,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -73,15 +74,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
+import com.android.axion.axthemestore.viewmodel.SystemOverlayPackItem
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 import com.android.axion.compose.expressive.ExpressiveMorphButton
 import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
 import com.android.axion.compose.expressive.ExpressiveSegmentOption
 import com.android.axion.compose.expressive.ExpressiveSegmentedButtonRow
 import com.android.axion.compose.expressive.ExpressiveShapePreset
@@ -90,26 +95,18 @@ import com.android.axion.compose.preferences.LocalPreferencePosition
 import com.android.axion.compose.preferences.PreferenceGroup
 import com.android.axion.compose.preferences.preferenceShape
 import com.android.axion.compose.scaffold.AxionLargeTopAppBar
-
-private const val CATEGORY_SIGNAL = "android.theme.customization.signal_icon"
-private const val CATEGORY_WIFI = "android.theme.customization.wifi_icon"
-
-data class OverlayPackItem(
-    val packageName: String,
-    val label: String,
-    val isActive: Boolean,
-    val icon: Drawable?,
-    val previewResPrefix: String = "",
-)
+import com.android.axion.compose.scaffold.ExpressiveBackButton
 
 @Composable
 fun SystemThemePackagesScreen(
     viewModel: ThemeStoreViewModel,
     onCreateTheme: () -> Unit = {},
+    onBackClick: (() -> Unit)? = null,
 ) {
     val _unused = onCreateTheme
-    val context = LocalContext.current
+    val overlayState by viewModel.systemOverlayState.collectAsStateWithLifecycle()
     val reducedMotion = rememberExpressiveReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val segmentOptions = listOf(
@@ -125,60 +122,9 @@ fun SystemThemePackagesScreen(
         ),
     )
 
-    var signalPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
-    var wifiPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
-
-    val previewMap = remember {
-        val map = mutableMapOf<String, String>()
-        try {
-            val entries = context.resources.getStringArray(R.array.overlay_preview_map)
-            for (entry in entries) {
-                val parts = entry.split("|", limit = 2)
-                if (parts.size == 2) map[parts[0]] = parts[1]
-            }
-        } catch (_: Exception) {}
-        map
+    LaunchedEffect(Unit) {
+        viewModel.loadSystemOverlayPackages()
     }
-
-    fun refreshPacks() {
-        val proxy = viewModel.getThemeEngineProxy()
-        val pm = context.packageManager
-
-        val activeSignal = proxy.getCategoryTheme(CATEGORY_SIGNAL)
-        val activeWifi = proxy.getCategoryTheme(CATEGORY_WIFI)
-
-        signalPacks = proxy.getAvailableOverlays(CATEGORY_SIGNAL).mapNotNull { pkg ->
-            try {
-                val ai = pm.getApplicationInfo(pkg, 0)
-                OverlayPackItem(
-                    packageName = pkg,
-                    label = ai.loadLabel(pm).toString(),
-                    isActive = pkg == activeSignal,
-                    icon = try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null },
-                    previewResPrefix = previewMap[pkg] ?: "",
-                )
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        wifiPacks = proxy.getAvailableOverlays(CATEGORY_WIFI).mapNotNull { pkg ->
-            try {
-                val ai = pm.getApplicationInfo(pkg, 0)
-                OverlayPackItem(
-                    packageName = pkg,
-                    label = ai.loadLabel(pm).toString(),
-                    isActive = pkg == activeWifi,
-                    icon = try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null },
-                    previewResPrefix = previewMap[pkg] ?: "",
-                )
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { refreshPacks() }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
         snapAnimationSpec = if (reducedMotion) {
@@ -198,19 +144,23 @@ fun SystemThemePackagesScreen(
                 scrollBehavior = scrollBehavior,
                 collapsedByDefault = false,
                 containerColor = MaterialTheme.colorScheme.surface,
+                navigationIcon = if (onBackClick != null) {
+                    { ExpressiveBackButton(onClick = onBackClick) }
+                } else {
+                    {}
+                },
             )
         },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
                 .verticalScroll(rememberScrollState())
                 .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 6.dp,
-                    bottom = ThemeStoreTokens.FloatingToolbarClearance,
+                    start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
+                    end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
+                    top = innerPadding.calculateTopPadding() + 6.dp,
+                    bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
                 ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -234,40 +184,64 @@ fun SystemThemePackagesScreen(
                 },
                 label = "SystemThemePackagesTabContent",
             ) { tabIndex ->
-                val packs = if (tabIndex == 0) signalPacks else wifiPacks
-                val category = if (tabIndex == 0) CATEGORY_SIGNAL else CATEGORY_WIFI
+                val packs = if (tabIndex == 0) overlayState.signalPacks else overlayState.wifiPacks
+                val category = if (tabIndex == 0) {
+                    ThemeStoreViewModel.CATEGORY_SIGNAL
+                } else {
+                    ThemeStoreViewModel.CATEGORY_WIFI
+                }
                 val groupTitle = stringResource(
                     if (tabIndex == 0) R.string.section_signal_icons else R.string.section_wifi_icons,
                 )
 
-                if (packs.isEmpty()) {
-                    EmptyOverlayPackagesCard()
-                } else {
-                    PreferenceGroup(title = groupTitle) {
-                        packs.forEach { item ->
-                            item {
-                                SegmentedOverlayPackRow(
-                                    item = item,
-                                    isSignal = tabIndex == 0,
-                                    onApply = {
-                                        val proxy = viewModel.getThemeEngineProxy()
-                                        proxy.setCategoryTheme(category, item.packageName)
-                                        proxy.setIconThemeWithTargets(
-                                            item.packageName,
-                                            (proxy.getIconThemeTargets() + listOf(
-                                                if (tabIndex == 0) "signal" else "wifi",
-                                            )).distinct(),
-                                        )
-                                        proxy.notifyThemeChanged()
-                                        refreshPacks()
-                                    },
-                                    onDisable = {
-                                        val proxy = viewModel.getThemeEngineProxy()
-                                        proxy.clearCategoryTheme(category)
-                                        proxy.notifyThemeChanged()
-                                        refreshPacks()
-                                    },
+                when {
+                    overlayState.isLoading && packs.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                ExpressiveMorphLoadingIndicator(
+                                    size = 48.dp,
+                                    contained = true,
                                 )
+                                Text(
+                                    text = stringResource(R.string.loading_system_themes),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    packs.isEmpty() -> EmptyOverlayPackagesCard()
+                    else -> {
+                        PreferenceGroup(title = groupTitle) {
+                            packs.forEach { item ->
+                                item {
+                                    SegmentedOverlayPackRow(
+                                        item = item,
+                                        isSignal = tabIndex == 0,
+                                        onApply = {
+                                            viewModel.applySystemOverlayPack(
+                                                category = category,
+                                                packageName = item.packageName,
+                                                isSignal = tabIndex == 0,
+                                                label = item.label,
+                                            )
+                                        },
+                                        onDisable = {
+                                            viewModel.disableSystemOverlayPack(
+                                                category = category,
+                                                label = item.label,
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -279,7 +253,7 @@ fun SystemThemePackagesScreen(
 
 @Composable
 private fun SegmentedOverlayPackRow(
-    item: OverlayPackItem,
+    item: SystemOverlayPackItem,
     isSignal: Boolean,
     onApply: () -> Unit,
     onDisable: () -> Unit,
@@ -343,13 +317,13 @@ private fun SegmentedOverlayPackRow(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = stringResource(R.string.theme_applied),
                             style = MaterialTheme.typography.labelSmallEmphasized,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
                     }
                 } else {
@@ -368,6 +342,7 @@ private fun SegmentedOverlayPackRow(
                     onClick = onDisable,
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
@@ -443,9 +418,11 @@ private fun EmptyOverlayPackagesCard() {
 @Composable
 private fun PreviewRow(prefix: String) {
     val context = LocalContext.current
-    val resIds = (1..4).mapNotNull { i ->
-        val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
-        if (id != 0) id else null
+    val resIds = remember(prefix, context) {
+        (1..4).mapNotNull { i ->
+            val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
+            if (id != 0) id else null
+        }
     }
     if (resIds.isEmpty()) return
 

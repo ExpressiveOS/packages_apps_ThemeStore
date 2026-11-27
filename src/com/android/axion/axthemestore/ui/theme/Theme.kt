@@ -18,6 +18,9 @@
 package com.android.axion.axthemestore.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
@@ -42,6 +45,25 @@ object ThemeStoreTokens {
 
     val BentoCardShape = RoundedCornerShape(BentoOuterRadius)
     val BentoStageShape = RoundedCornerShape(BentoStageRadius)
+
+    /**
+     * Dynamic bottom clearance for scrollable content beneath the floating navigation dock,
+     * incorporating live [WindowInsets.navigationBars] height across gesture and 3-button nav.
+     */
+    @Composable
+    fun floatingToolbarBottomPadding(extra: Dp = 0.dp): Dp {
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        return FloatingToolbarClearance + navBottom + extra
+    }
+
+    /**
+     * Dynamic bottom clearance above the system navigation bar when the floating dock is hidden.
+     */
+    @Composable
+    fun navigationBarBottomPadding(extra: Dp = 16.dp): Dp {
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        return navBottom + extra
+    }
 }
 
 @Composable
