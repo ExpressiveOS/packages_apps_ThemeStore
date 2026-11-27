@@ -18,39 +18,45 @@
 
 package com.android.axion.axthemestore.ui
 
-import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -59,17 +65,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.android.axion.axthemestore.R
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
+import com.android.axion.compose.expressive.ExpressiveMorphButton
+import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveSegmentOption
+import com.android.axion.compose.expressive.ExpressiveSegmentedButtonRow
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.preferences.LocalPreferencePosition
+import com.android.axion.compose.preferences.PreferenceGroup
+import com.android.axion.compose.preferences.preferenceShape
+import com.android.axion.compose.scaffold.AxionLargeTopAppBar
 
 private const val CATEGORY_SIGNAL = "android.theme.customization.signal_icon"
 private const val CATEGORY_WIFI = "android.theme.customization.wifi_icon"
@@ -79,19 +99,30 @@ data class OverlayPackItem(
     val label: String,
     val isActive: Boolean,
     val icon: Drawable?,
-    val previewResPrefix: String = ""
+    val previewResPrefix: String = "",
 )
 
 @Composable
 fun SystemThemePackagesScreen(
     viewModel: ThemeStoreViewModel,
-    onCreateTheme: () -> Unit = {}
+    onCreateTheme: () -> Unit = {},
 ) {
+    val _unused = onCreateTheme
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf(
-        stringResource(R.string.system_icons_title),
-        stringResource(R.string.system_themes_title)
+    val reducedMotion = rememberExpressiveReducedMotion()
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+
+    val segmentOptions = listOf(
+        ExpressiveSegmentOption(
+            value = 0,
+            label = stringResource(R.string.section_signal_icons),
+            icon = Icons.Rounded.SignalCellularAlt,
+        ),
+        ExpressiveSegmentOption(
+            value = 1,
+            label = stringResource(R.string.section_wifi_icons),
+            icon = Icons.Rounded.Wifi,
+        ),
     )
 
     var signalPacks by remember { mutableStateOf<List<OverlayPackItem>>(emptyList()) }
@@ -124,9 +155,11 @@ fun SystemThemePackagesScreen(
                     label = ai.loadLabel(pm).toString(),
                     isActive = pkg == activeSignal,
                     icon = try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null },
-                    previewResPrefix = previewMap[pkg] ?: ""
+                    previewResPrefix = previewMap[pkg] ?: "",
                 )
-            } catch (_: Exception) { null }
+            } catch (_: Exception) {
+                null
+            }
         }
 
         wifiPacks = proxy.getAvailableOverlays(CATEGORY_WIFI).mapNotNull { pkg ->
@@ -137,165 +170,273 @@ fun SystemThemePackagesScreen(
                     label = ai.loadLabel(pm).toString(),
                     isActive = pkg == activeWifi,
                     icon = try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null },
-                    previewResPrefix = previewMap[pkg] ?: ""
+                    previewResPrefix = previewMap[pkg] ?: "",
                 )
-            } catch (_: Exception) { null }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
     LaunchedEffect(Unit) { refreshPacks() }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+        snapAnimationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.defaultSpatialSpec()
+        },
+    )
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceBright,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.system_themes_title),
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                ),
-                scrollBehavior = scrollBehavior
+            AxionLargeTopAppBar(
+                title = stringResource(R.string.system_themes_title),
+                scrollBehavior = scrollBehavior,
+                collapsedByDefault = false,
+                containerColor = MaterialTheme.colorScheme.surface,
             )
-        }
+        },
     ) { innerPadding ->
-        Column(modifier = Modifier.padding(innerPadding)) {
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        text = { Text(title) }
-                    )
-                }
-            }
-
-            val packs = if (selectedTab == 0) signalPacks else wifiPacks
-            val category = if (selectedTab == 0) CATEGORY_SIGNAL else CATEGORY_WIFI
-
-            if (packs.isEmpty()) {
-                EmptyState()
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(packs, key = { it.packageName }) { item ->
-                        OverlayPackCard(
-                            item = item,
-                            onApply = {
-                                val proxy = viewModel.getThemeEngineProxy()
-                                proxy.setCategoryTheme(category, item.packageName)
-                                proxy.setIconThemeWithTargets(
-                                    item.packageName,
-                                    proxy.getIconThemeTargets() + listOf(
-                                        if (selectedTab == 0) "signal" else "wifi"
-                                    )
-                                )
-                                proxy.notifyThemeChanged()
-                                refreshPacks()
-                            },
-                            onDisable = {
-                                val proxy = viewModel.getThemeEngineProxy()
-                                proxy.clearCategoryTheme(category)
-                                proxy.notifyThemeChanged()
-                                refreshPacks()
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverlayPackCard(
-    item: OverlayPackItem,
-    onApply: () -> Unit,
-    onDisable: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (item.isActive)
-                MaterialTheme.colorScheme.primaryContainer
-            else
-                MaterialTheme.colorScheme.surfaceContainer
-        )
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = ThemeStoreTokens.FloatingToolbarClearance,
+                ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            ExpressiveSegmentedButtonRow(
+                options = segmentOptions,
+                selectedValue = selectedTab,
+                onValueSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = item.label, style = MaterialTheme.typography.titleMedium)
-                    if (item.isActive) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.theme_applied),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+            )
+
+            val motionScheme = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        ContentTransform(fadeIn(snap()), fadeOut(snap()))
+                    } else {
+                        fadeIn(motionScheme.defaultEffectsSpec())
+                            .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+                    }
+                },
+                label = "SystemThemePackagesTabContent",
+            ) { tabIndex ->
+                val packs = if (tabIndex == 0) signalPacks else wifiPacks
+                val category = if (tabIndex == 0) CATEGORY_SIGNAL else CATEGORY_WIFI
+                val groupTitle = stringResource(
+                    if (tabIndex == 0) R.string.section_signal_icons else R.string.section_wifi_icons,
+                )
+
+                if (packs.isEmpty()) {
+                    EmptyOverlayPackagesCard()
+                } else {
+                    PreferenceGroup(title = groupTitle) {
+                        packs.forEach { item ->
+                            item {
+                                SegmentedOverlayPackRow(
+                                    item = item,
+                                    isSignal = tabIndex == 0,
+                                    onApply = {
+                                        val proxy = viewModel.getThemeEngineProxy()
+                                        proxy.setCategoryTheme(category, item.packageName)
+                                        proxy.setIconThemeWithTargets(
+                                            item.packageName,
+                                            (proxy.getIconThemeTargets() + listOf(
+                                                if (tabIndex == 0) "signal" else "wifi",
+                                            )).distinct(),
+                                        )
+                                        proxy.notifyThemeChanged()
+                                        refreshPacks()
+                                    },
+                                    onDisable = {
+                                        val proxy = viewModel.getThemeEngineProxy()
+                                        proxy.clearCategoryTheme(category)
+                                        proxy.notifyThemeChanged()
+                                        refreshPacks()
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-
-                if (item.isActive) {
-                    OutlinedButton(onClick = onDisable) {
-                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.disable))
-                    }
-                } else {
-                    FilledTonalButton(onClick = onApply) {
-                        Text(stringResource(R.string.apply))
-                    }
-                }
-            }
-
-            if (item.previewResPrefix.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                PreviewRow(prefix = item.previewResPrefix)
             }
         }
     }
 }
 
 @Composable
-private fun EmptyState() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun SegmentedOverlayPackRow(
+    item: OverlayPackItem,
+    isSignal: Boolean,
+    onApply: () -> Unit,
+    onDisable: () -> Unit,
+) {
+    val shape = preferenceShape(LocalPreferencePosition.current)
+    val containerColor = if (item.isActive) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(containerColor)
+            .padding(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExpressiveMorphContainer(
+                active = item.isActive,
+                inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                activePreset = ExpressiveShapePreset.COOKIE_7,
+                containerColor = if (item.isActive) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                contentColor = if (item.isActive) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+                modifier = Modifier.size(42.dp),
+            ) {
+                Icon(
+                    imageVector = if (isSignal) Icons.Rounded.SignalCellularAlt else Icons.Rounded.Wifi,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = if (item.isActive) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                if (item.isActive) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.theme_applied),
+                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = item.packageName.substringAfterLast('.'),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            if (item.isActive) {
+                OutlinedButton(
+                    onClick = onDisable,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.disable),
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
+                }
+            } else {
+                ExpressiveMorphButton(
+                    onClick = onApply,
+                    selected = true,
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    Text(stringResource(R.string.apply))
+                }
+            }
+        }
+
+        if (item.previewResPrefix.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            PreviewRow(prefix = item.previewResPrefix)
+        }
+    }
+}
+
+@Composable
+private fun EmptyOverlayPackagesCard() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ThemeStoreTokens.BentoCardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ExpressiveMorphContainer(
+            active = false,
+            inactivePreset = ExpressiveShapePreset.COOKIE_9,
+            activePreset = ExpressiveShapePreset.SOFT_BURST,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(64.dp),
+        ) {
             Icon(
-                imageVector = Icons.Default.Extension,
+                imageVector = Icons.Rounded.Extension,
                 contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = stringResource(R.string.no_theme_packages), style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.no_theme_packages_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                modifier = Modifier.size(30.dp),
             )
         }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.no_theme_packages),
+            style = MaterialTheme.typography.titleMediumEmphasized,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.no_theme_packages_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -309,17 +450,20 @@ private fun PreviewRow(prefix: String) {
     if (resIds.isEmpty()) return
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         resIds.forEach { resId ->
             Image(
-                painter = androidx.compose.ui.res.painterResource(resId),
+                painter = painterResource(resId),
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),
-                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
-                    MaterialTheme.colorScheme.onSurface
-                )
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
             )
         }
     }

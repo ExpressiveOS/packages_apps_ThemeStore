@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,110 +22,175 @@
 
 package com.android.axion.axthemestore.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.*
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.data.model.Theme
-import com.android.axion.axthemestore.data.model.ThemeCategory
 import com.android.axion.axthemestore.data.model.ThemeInstallState
-import com.android.axion.axthemestore.engine.ThemeEngineProxy
 import com.android.axion.axthemestore.ui.components.AsyncNetworkImage
-import com.android.axion.axthemestore.ui.components.ChargingAnimationBannerPreview
 import com.android.axion.axthemestore.ui.components.BackGesturePreview
 import com.android.axion.axthemestore.ui.components.BatteryStylePreview
-import com.android.axion.axthemestore.ui.components.ImagePlaceholder
+import com.android.axion.axthemestore.ui.components.CategoryBentoPreviewCard
+import com.android.axion.axthemestore.ui.components.ChargingAnimationBannerPreview
+import com.android.axion.axthemestore.ui.components.ThemeCard
 import com.android.axion.axthemestore.ui.components.ThemePackagePreview
+import com.android.axion.axthemestore.ui.components.categoryIcon
+import com.android.axion.axthemestore.ui.components.previewResIdsFor
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
 import com.android.axion.axthemestore.viewmodel.ThemeStoreUiState
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
-import com.android.axion.axthemestore.data.ThumbnailPreloader
+import com.android.axion.compose.expressive.ExpressiveMorphButton
+import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
+import com.android.axion.compose.expressive.ExpressiveSegmentOption
+import com.android.axion.compose.expressive.ExpressiveSegmentedButtonRow
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.ExpressiveWavyCircularProgress
+import com.android.axion.compose.expressive.rememberExpressiveHaptics
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.preferences.PreferencePosition
+import com.android.axion.compose.preferences.PreferenceTokens
+import com.android.axion.compose.preferences.preferencePosition
+import com.android.axion.compose.preferences.preferenceShape
+import com.android.axion.compose.scaffold.AxionLargeTopAppBar
 import com.android.axion.compose.scaffold.AxionScaffold
+import com.android.axion.compose.scaffold.ExpressiveBackButton
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
-import com.bumptech.glide.integration.compose.GlideImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+private const val FILTER_ALL = "__all__"
+private const val FILTER_INSTALLED = "__installed__"
 
 @Composable
 fun ThemeStoreScreen(
     viewModel: ThemeStoreViewModel,
     onThemeClick: (Theme) -> Unit,
     onNavigateToCategory: (String) -> Unit = {},
-    onNavigateToInstalledComponents: () -> Unit = {}
+    onNavigateToInstalledComponents: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val themeStates by viewModel.themeStates.collectAsStateWithLifecycle()
-    
-    var searchQuery by remember { mutableStateOf("") }
-    var isSearchActive by remember { mutableStateOf(false) }
-    
-    Scaffold { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            if (isSearchActive) {
-                SearchScreen(
-                    viewModel = viewModel,
-                    searchQuery = searchQuery,
-                    onSearchChange = { 
-                        searchQuery = it
-                        viewModel.searchThemes(it)
-                    },
-                    onBack = { 
-                        isSearchActive = false
-                        searchQuery = ""
-                        viewModel.searchThemes("")
-                    },
-                    themes = viewModel.getFilteredThemes(),
-                    themeStates = themeStates,
-                    onThemeClick = onThemeClick
-                )
-            } else {
-                BrowseScreen(
-                    uiState = uiState,
-                    themeStates = themeStates,
-                    onSearchClick = { isSearchActive = true },
-                    onRefresh = { viewModel.loadThemes(forceRefresh = true) },
-                    onThemeClick = onThemeClick,
-                    onNavigateToCategory = onNavigateToCategory,
 
-                    onNavigateToInstalledComponents = onNavigateToInstalledComponents
-                )
-            }
-        }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+
+    if (isSearchActive) {
+        SearchScreen(
+            viewModel = viewModel,
+            searchQuery = searchQuery,
+            onSearchChange = {
+                searchQuery = it
+                viewModel.searchThemes(it)
+            },
+            onBack = {
+                isSearchActive = false
+                searchQuery = ""
+                viewModel.searchThemes("")
+            },
+            themes = viewModel.getFilteredThemes(),
+            themeStates = themeStates,
+            onThemeClick = onThemeClick,
+        )
+    } else {
+        BrowseScreen(
+            uiState = uiState,
+            themeStates = themeStates,
+            onSearchClick = { isSearchActive = true },
+            onRefresh = { viewModel.loadThemes(forceRefresh = true) },
+            onThemeClick = onThemeClick,
+            onNavigateToCategory = onNavigateToCategory,
+            onNavigateToInstalledComponents = onNavigateToInstalledComponents,
+        )
     }
 }
 
@@ -134,27 +199,25 @@ fun CategoryThemesScreen(
     categoryId: String,
     viewModel: ThemeStoreViewModel,
     onThemeClick: (Theme) -> Unit,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val themeStates by viewModel.themeStates.collectAsStateWithLifecycle()
-    
+
     val category = uiState.categories.find { it.id == categoryId }
     val categoryName = when (categoryId) {
         "installed" -> stringResource(R.string.installed)
-        else -> category?.name ?: "Themes"
+        else -> category?.name ?: stringResource(R.string.themes)
     }
 
     val drillData by produceState<DrillDownData?>(null, uiState.themes, themeStates, categoryId) {
-        value = null
-        val start = System.currentTimeMillis()
-        val computed = withContext(Dispatchers.Default) {
+        value = withContext(Dispatchers.Default) {
             val source = when (categoryId) {
                 "installed" -> uiState.themes.filter { theme ->
                     val s = themeStates[theme.id]
                     s is ThemeInstallState.Installed ||
-                            s is ThemeInstallState.InstalledInactive ||
-                            theme.isLocal
+                        s is ThemeInstallState.InstalledInactive ||
+                        theme.isLocal
                 }
                 "local" -> uiState.themes.filter { it.isLocal }
                 else -> uiState.themes.filter { it.category == categoryId }
@@ -166,52 +229,55 @@ fun CategoryThemesScreen(
                 packs = grouped.filterKeys { it != null }.toSortedMap(compareBy { it!!.lowercase() }),
             )
         }
-        val elapsed = System.currentTimeMillis() - start
-        if (elapsed < 600) delay(600 - elapsed)
-        value = computed
     }
 
     AxionScaffold(
         title = categoryName,
         onBackClick = onBackClick,
-        containerColor = MaterialTheme.colorScheme.surfaceBright,
+        collapsedByDefault = false,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) { paddingValues ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
+                .padding(paddingValues),
         ) {
-            Crossfade(
-                targetState = drillData,
-                label = "drill_down_transition",
-                modifier = Modifier.fillMaxSize(),
-            ) { data ->
-                when {
-                    uiState.isLoading -> LoadingState()
-                    uiState.error != null -> ErrorState(
-                        message = uiState.error!!,
-                        onRetry = { viewModel.loadThemes(forceRefresh = true) },
-                    )
-                    data == null -> LoadingState()
-                    data.isEmpty -> EmptyState(isSearching = false)
-                    else -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        ThemeItemRows(
-                            themes = data.ungrouped,
-                            themeStates = themeStates,
-                            onThemeClick = onThemeClick,
+            val data = drillData
+            when {
+                uiState.isLoading || data == null -> LoadingState()
+                uiState.error != null -> ErrorState(
+                    message = uiState.error!!,
+                    onRetry = { viewModel.loadThemes(forceRefresh = true) },
+                )
+                data.isEmpty -> EmptyState(isSearching = false)
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    itemsIndexed(
+                        items = data.ungrouped,
+                        key = { _, theme -> theme.id },
+                    ) { _, theme ->
+                        ThemeCard(
+                            theme = theme,
+                            installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
+                            onClick = { onThemeClick(theme) },
                         )
-                        data.packs.forEach { (pack, packThemes) ->
+                    }
+
+                    data.packs.forEach { (pack, packThemes) ->
+                        item(key = "pack_header_$pack") {
                             PackHeader(pack!!)
-                            ThemeItemRows(
-                                themes = packThemes,
-                                themeStates = themeStates,
-                                onThemeClick = onThemeClick,
+                        }
+                        itemsIndexed(
+                            items = packThemes,
+                            key = { _, theme -> "${pack}_${theme.id}" },
+                        ) { _, theme ->
+                            ThemeCard(
+                                theme = theme,
+                                installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
+                                onClick = { onThemeClick(theme) },
                             )
                         }
                     }
@@ -229,103 +295,136 @@ private fun SearchScreen(
     onBack: () -> Unit,
     themes: List<Theme>,
     themeStates: Map<String, ThemeInstallState>,
-    onThemeClick: (Theme) -> Unit
+    onThemeClick: (Theme) -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
-    
-    Column(modifier = Modifier.fillMaxSize()) {
+    val haptics = rememberExpressiveHaptics()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.statusBars),
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back)
-                )
-            }
-            
-            TextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester),
-                placeholder = { 
-                    Text(
-                        stringResource(R.string.search_themes),
-                        style = MaterialTheme.typography.bodyLarge
-                    ) 
-                },
-                singleLine = true,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-                    unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant
-                )
-            )
-            
-            if (searchQuery.isNotEmpty()) {
-                IconButton(onClick = { onSearchChange("") }) {
+            ExpressiveBackButton(onClick = onBack)
+
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.clear)
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_themes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                haptics.performStepTick()
+                                onSearchChange("")
+                            },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.clear),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
-        
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        
+
         if (themes.isEmpty() && searchQuery.isNotEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.no_results_found),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            EmptyState(isSearching = true)
         } else if (searchQuery.isNotEmpty()) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 8.dp)
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = ThemeStoreTokens.FloatingToolbarClearance,
+                ),
+                verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing),
             ) {
-                items(themes, key = { it.id }) { theme ->
+                itemsIndexed(themes, key = { _, t -> t.id }) { index, theme ->
                     ThemeListItem(
                         theme = theme,
                         installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
-                        onClick = { onThemeClick(theme) }
+                        position = preferencePosition(index, themes.size),
+                        onClick = { onThemeClick(theme) },
                     )
                 }
             }
         } else {
             val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
-            
+
             if (searchHistory.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
+                        ExpressiveMorphContainer(
+                            active = false,
+                            inactivePreset = ExpressiveShapePreset.COOKIE_7,
+                            activePreset = ExpressiveShapePreset.SOFT_BURST,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(64.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
                         Text(
                             text = stringResource(R.string.no_recent_searches),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -333,56 +432,64 @@ private fun SearchScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(R.string.recent_searches),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                         TextButton(onClick = { viewModel.clearSearchHistory() }) {
                             Text(stringResource(R.string.clear_all))
                         }
                     }
-                    
+
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = ThemeStoreTokens.FloatingToolbarClearance),
+                        verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing),
                     ) {
-                        items(searchHistory) { query ->
+                        itemsIndexed(searchHistory) { index, query ->
+                            val shape = preferenceShape(preferencePosition(index, searchHistory.size))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSearchChange(query) }
+                                    .clip(shape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .clickable {
+                                        haptics.performStepTick()
+                                        onSearchChange(query)
+                                    }
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.History,
+                                    imageVector = Icons.Rounded.History,
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Text(
                                     text = query,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f)
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 IconButton(
                                     onClick = { viewModel.removeSearchHistoryItem(query) },
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(36.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = Icons.Rounded.Close,
                                         contentDescription = stringResource(R.string.remove),
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -392,7 +499,7 @@ private fun SearchScreen(
             }
         }
     }
-    
+
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
@@ -408,43 +515,68 @@ private fun BrowseScreen(
     onNavigateToCategory: (String) -> Unit,
     onNavigateToInstalledComponents: () -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val haptics = rememberExpressiveHaptics()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+        snapAnimationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.defaultSpatialSpec()
+        },
+    )
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceBright,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.themes),
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
+            AxionLargeTopAppBar(
+                title = stringResource(R.string.themes),
+                scrollBehavior = scrollBehavior,
+                collapsedByDefault = false,
+                containerColor = MaterialTheme.colorScheme.surface,
                 actions = {
-                    IconButton(onClick = onSearchClick) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptics.performStepTick()
+                            onSearchClick()
+                        },
+                        shape = IconButtonDefaults.smallRoundShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.Search,
+                            imageVector = Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.search),
                         )
                     }
-                    IconButton(onClick = onRefresh) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptics.performConfirm()
+                            onRefresh()
+                        },
+                        shape = IconButtonDefaults.smallRoundShape,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
+                            imageVector = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.refresh),
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                ),
-                scrollBehavior = scrollBehavior,
             )
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding)) {
+        Box(modifier = Modifier.padding(top = innerPadding.calculateTopPadding())) {
             when {
                 uiState.isLoading -> LoadingState()
                 uiState.error != null -> ErrorState(
@@ -457,6 +589,7 @@ private fun BrowseScreen(
                     themeStates = themeStates,
                     onThemeClick = onThemeClick,
                     onNavigateToCategory = onNavigateToCategory,
+                    onNavigateToInstalledComponents = onNavigateToInstalledComponents,
                 )
             }
         }
@@ -465,7 +598,6 @@ private fun BrowseScreen(
 
 private const val RAIL_LIMIT = 6
 private const val SECTION_LIMIT = 9
-private val RAIL_CARD_WIDTH = 120.dp
 
 private data class DrillDownData(
     val ungrouped: List<Theme>,
@@ -487,7 +619,11 @@ private fun DashboardContent(
     themeStates: Map<String, ThemeInstallState>,
     onThemeClick: (Theme) -> Unit,
     onNavigateToCategory: (String) -> Unit,
+    onNavigateToInstalledComponents: () -> Unit,
 ) {
+    val reducedMotion = rememberExpressiveReducedMotion()
+    var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
+
     val themesByCategory = remember(uiState.themes) {
         uiState.themes.groupBy { it.category }
             .mapValues { (_, list) -> list.sortedBy { it.name.lowercase() } }
@@ -496,50 +632,175 @@ private fun DashboardContent(
         uiState.themes.filter { theme ->
             val s = themeStates[theme.id]
             s is ThemeInstallState.Installed ||
-                    s is ThemeInstallState.InstalledInactive ||
-                    theme.isLocal
+                s is ThemeInstallState.InstalledInactive ||
+                theme.isLocal
         }.sortedBy { it.name.lowercase() }
     }
     val featuredThemes = remember(uiState.themes) {
-        uiState.themes.shuffled().take(RAIL_LIMIT)
+        uiState.themes.take(RAIL_LIMIT)
     }
     val categoriesWithThemes = remember(uiState.categories, themesByCategory) {
         uiState.categories.filter { cat -> (themesByCategory[cat.id] ?: emptyList()).isNotEmpty() }
     }
 
+    val primaryModeOptions = listOf(
+        ExpressiveSegmentOption(
+            value = FILTER_ALL,
+            label = stringResource(R.string.featured),
+            icon = Icons.Rounded.AutoAwesome,
+        ),
+        ExpressiveSegmentOption(
+            value = FILTER_INSTALLED,
+            label = stringResource(R.string.installed),
+            icon = Icons.Rounded.Layers,
+        ),
+    )
+
+    val isPrimarySegmentSelected = selectedFilter == FILTER_ALL || selectedFilter == FILTER_INSTALLED
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 8.dp),
+            .padding(top = 4.dp, bottom = ThemeStoreTokens.FloatingToolbarClearance),
     ) {
-        if (featuredThemes.isNotEmpty()) {
-            FeaturedCarousel(
-                themes = featuredThemes,
-                onThemeClick = onThemeClick,
-            )
+        // Connected M3 Expressive Segmented Mode Selector
+        ExpressiveSegmentedButtonRow(
+            options = primaryModeOptions,
+            selectedValue = if (isPrimarySegmentSelected) selectedFilter else "",
+            onValueSelected = { selectedFilter = it },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+
+        // Category Bento Preview Strip
+        if (categoriesWithThemes.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                categoriesWithThemes.forEach { cat ->
+                    val catThemes = themesByCategory[cat.id].orEmpty()
+                    val representativeTheme = catThemes.firstOrNull()
+                    CategoryBentoPreviewCard(
+                        title = cat.name,
+                        icon = representativeTheme?.let { categoryIcon(it) } ?: Icons.Rounded.Palette,
+                        count = catThemes.size,
+                        selected = selectedFilter == cat.id,
+                        onClick = {
+                            selectedFilter = if (selectedFilter == cat.id) FILTER_ALL else cat.id
+                        },
+                        modifier = Modifier.width(156.dp),
+                    )
+                }
+            }
         }
-        if (installedThemes.isNotEmpty()) {
-            ThemeSection(
-                title = stringResource(R.string.installed),
-                themes = installedThemes.take(SECTION_LIMIT),
-                themeStates = themeStates,
-                onThemeClick = onThemeClick,
-                onSeeAll = if (installedThemes.size > SECTION_LIMIT) {
-                    { onNavigateToCategory("installed") }
-                } else null,
-            )
+
+        val motionScheme = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = selectedFilter,
+            transitionSpec = {
+                if (reducedMotion) {
+                    ContentTransform(fadeIn(snap()), fadeOut(snap()))
+                } else {
+                    fadeIn(motionScheme.defaultEffectsSpec())
+                        .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+                }
+            },
+            label = "StoreCategoryFilterContent",
+        ) { activeFilter ->
+            when (activeFilter) {
+                FILTER_ALL -> {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (featuredThemes.isNotEmpty()) {
+                            FeaturedCarousel(
+                                themes = featuredThemes,
+                                themeStates = themeStates,
+                                onThemeClick = onThemeClick,
+                            )
+                        }
+                        if (installedThemes.isNotEmpty()) {
+                            ThemeSection(
+                                title = stringResource(R.string.installed),
+                                themes = installedThemes.take(SECTION_LIMIT),
+                                themeStates = themeStates,
+                                onThemeClick = onThemeClick,
+                                onSeeAll = if (installedThemes.size > SECTION_LIMIT) {
+                                    { onNavigateToCategory("installed") }
+                                } else {
+                                    onNavigateToInstalledComponents
+                                },
+                            )
+                        }
+                        categoriesWithThemes.forEach { cat ->
+                            val catThemes = themesByCategory[cat.id].orEmpty()
+                            ThemeSection(
+                                title = cat.name,
+                                themes = catThemes.take(SECTION_LIMIT),
+                                themeStates = themeStates,
+                                onThemeClick = onThemeClick,
+                                onSeeAll = if (catThemes.size > SECTION_LIMIT) {
+                                    { onNavigateToCategory(cat.id) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                }
+
+                FILTER_INSTALLED -> {
+                    FilteredBentoColumn(
+                        themes = installedThemes,
+                        themeStates = themeStates,
+                        onThemeClick = onThemeClick,
+                    )
+                }
+
+                else -> {
+                    val catThemes = themesByCategory[activeFilter].orEmpty()
+                    FilteredBentoColumn(
+                        themes = catThemes,
+                        themeStates = themeStates,
+                        onThemeClick = onThemeClick,
+                    )
+                }
+            }
         }
-        categoriesWithThemes.forEach { cat ->
-            val catThemes = themesByCategory[cat.id].orEmpty()
-            ThemeSection(
-                title = cat.name,
-                themes = catThemes.take(SECTION_LIMIT),
-                themeStates = themeStates,
-                onThemeClick = onThemeClick,
-                onSeeAll = if (catThemes.size > SECTION_LIMIT) {
-                    { onNavigateToCategory(cat.id) }
-                } else null,
+    }
+}
+
+@Composable
+private fun FilteredBentoColumn(
+    themes: List<Theme>,
+    themeStates: Map<String, ThemeInstallState>,
+    onThemeClick: (Theme) -> Unit,
+) {
+    if (themes.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            EmptyState(isSearching = false)
+        }
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        themes.forEach { theme ->
+            ThemeCard(
+                theme = theme,
+                installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
+                onClick = { onThemeClick(theme) },
             )
         }
     }
@@ -564,17 +825,18 @@ private fun ThemeSection(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             themes.chunked(3).forEach { chunk ->
                 Column(
-                    modifier = Modifier.width(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.width(304.dp),
+                    verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing),
                 ) {
-                    chunk.forEach { theme ->
+                    chunk.forEachIndexed { index, theme ->
                         ThemeListItem(
                             theme = theme,
                             installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
+                            position = preferencePosition(index, chunk.size),
                             onClick = { onThemeClick(theme) },
                         )
                     }
@@ -587,17 +849,23 @@ private fun ThemeSection(
 @Composable
 private fun FeaturedCarousel(
     themes: List<Theme>,
+    themeStates: Map<String, ThemeInstallState>,
     onThemeClick: (Theme) -> Unit,
 ) {
     if (themes.isEmpty()) return
+    val reducedMotion = rememberExpressiveReducedMotion()
     val pagerState = rememberPagerState(pageCount = { themes.size })
-    LaunchedEffect(themes) {
-        while (themes.size > 1) {
-            delay(5000)
-            val next = (pagerState.currentPage + 1) % themes.size
-            pagerState.animateScrollToPage(next)
+
+    LaunchedEffect(themes, reducedMotion) {
+        if (!reducedMotion) {
+            while (themes.size > 1) {
+                delay(5000)
+                val next = (pagerState.currentPage + 1) % themes.size
+                pagerState.animateScrollToPage(next)
+            }
         }
     }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -607,11 +875,16 @@ private fun FeaturedCarousel(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(200.dp),
+                .height(216.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 12.dp,
         ) { page ->
-            FeaturedCard(theme = themes[page], onClick = { onThemeClick(themes[page]) })
+            val theme = themes[page]
+            FeaturedCard(
+                theme = theme,
+                installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
+                onClick = { onThemeClick(theme) },
+            )
         }
         if (themes.size > 1) {
             Row(
@@ -619,17 +892,27 @@ private fun FeaturedCarousel(
                     .fillMaxWidth()
                     .padding(top = 12.dp),
                 horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(themes.size) { index ->
                     val selected = pagerState.currentPage == index
+                    val indicatorWidth by animateDpAsState(
+                        targetValue = if (selected) 24.dp else 8.dp,
+                        animationSpec = if (reducedMotion) {
+                            snap()
+                        } else {
+                            MaterialTheme.motionScheme.fastSpatialSpec()
+                        },
+                        label = "PagerIndicatorWidth",
+                    )
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 3.dp)
-                            .size(if (selected) 8.dp else 6.dp)
+                            .size(width = indicatorWidth, height = 8.dp)
                             .clip(CircleShape)
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant
+                                else MaterialTheme.colorScheme.surfaceContainerHighest,
                             ),
                     )
                 }
@@ -639,7 +922,24 @@ private fun FeaturedCarousel(
 }
 
 @Composable
-private fun FeaturedCard(theme: Theme, onClick: () -> Unit) {
+private fun FeaturedCard(
+    theme: Theme,
+    installState: ThemeInstallState,
+    onClick: () -> Unit,
+) {
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) 0.98f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.fastSpatialSpec()
+        },
+        label = "FeaturedCardScale",
+    )
+
     val gradient = Brush.linearGradient(
         colors = listOf(
             MaterialTheme.colorScheme.primaryContainer,
@@ -647,33 +947,61 @@ private fun FeaturedCard(theme: Theme, onClick: () -> Unit) {
             MaterialTheme.colorScheme.secondaryContainer,
         ),
     )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(20.dp))
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(ThemeStoreTokens.BentoCardShape)
             .background(gradient)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                interactionSource = interactionSource,
+                indication = ripple(),
                 onClick = onClick,
             ),
     ) {
         ThemePreviewBox(theme = theme, transparentBg = true)
+
+        ExpressiveMorphContainer(
+            active = installState is ThemeInstallState.Installed,
+            inactivePreset = ExpressiveShapePreset.COOKIE_7,
+            activePreset = ExpressiveShapePreset.PILL,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(14.dp)
+                .size(40.dp),
+        ) {
+            Icon(
+                imageVector = if (installState is ThemeInstallState.Installed) {
+                    Icons.Rounded.Check
+                } else {
+                    categoryIcon(theme)
+                },
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomStart)
                 .background(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)),
-                    )
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f)),
+                    ),
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
             Column {
                 Text(
                     text = theme.name,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -681,8 +1009,8 @@ private fun FeaturedCard(theme: Theme, onClick: () -> Unit) {
                 if (theme.author.isNotEmpty()) {
                     Text(
                         text = theme.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.88f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -697,7 +1025,7 @@ private fun SectionHeader(title: String, onSeeAll: (() -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
+            .padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -711,58 +1039,12 @@ private fun SectionHeader(title: String, onSeeAll: (() -> Unit)?) {
         )
         if (onSeeAll != null) {
             TextButton(onClick = onSeeAll) {
-                Text(stringResource(R.string.see_all))
+                Text(
+                    text = stringResource(R.string.see_all),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun RailThemeCard(
-    theme: Theme,
-    installState: ThemeInstallState,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier.width(RAIL_CARD_WIDTH),
-) {
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(MaterialTheme.shapes.large),
-        ) {
-            ThemePreviewBox(theme = theme)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = theme.name,
-            style = MaterialTheme.typography.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        val stateText = when (installState) {
-            is ThemeInstallState.Installed -> stringResource(R.string.active)
-            is ThemeInstallState.InstalledInactive -> stringResource(R.string.installed)
-            else -> theme.author
-        }
-        Text(
-            text = stateText,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-        )
     }
 }
 
@@ -780,12 +1062,14 @@ private fun ThemePreviewBox(theme: Theme, transparentBg: Boolean = false) {
         )
     }
     val packageName = previewMeta.packageName
-    val isBattery = previewMeta.isBattery
-    val isBackGesture = previewMeta.isBackGesture
-    val isChargingAnim = previewMeta.isChargingAnim
-    val previewResIds = remember(packageName) { getLocalPreviewResIds(context, packageName) }
+    val previewResIds = remember(packageName) { previewResIdsFor(context, packageName) }
 
-    val bgModifier = if (transparentBg) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+    val bgModifier = if (transparentBg) {
+        Modifier
+    } else {
+        Modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -794,16 +1078,20 @@ private fun ThemePreviewBox(theme: Theme, transparentBg: Boolean = false) {
     ) {
         when {
             previewResIds.isNotEmpty() -> {
-                Image(
-                    painter = painterResource(previewResIds.first()),
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    previewResIds.forEach { id ->
+                        Image(
+                            painter = painterResource(id),
+                            contentDescription = null,
+                            modifier = Modifier.size(36.dp),
+                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer),
+                        )
+                    }
+                }
             }
-            isBattery -> BatteryStylePreview(packageName, Modifier.fillMaxSize())
-            isBackGesture -> BackGesturePreview(Modifier.fillMaxSize())
-            isChargingAnim -> ChargingAnimationBannerPreview(
+            previewMeta.isBattery -> BatteryStylePreview(packageName, Modifier.fillMaxSize())
+            previewMeta.isBackGesture -> BackGesturePreview(Modifier.fillMaxSize())
+            previewMeta.isChargingAnim -> ChargingAnimationBannerPreview(
                 packageName = packageName,
                 modifier = Modifier.fillMaxSize(),
                 animate = false,
@@ -815,37 +1103,11 @@ private fun ThemePreviewBox(theme: Theme, transparentBg: Boolean = false) {
                 modifier = Modifier.fillMaxSize(),
             )
             else -> Icon(
-                imageVector = Icons.Default.Palette,
+                imageVector = categoryIcon(theme),
                 contentDescription = null,
-                modifier = Modifier.size(32.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(44.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-        }
-    }
-}
-
-@Composable
-private fun ThemeItemRows(
-    themes: List<Theme>,
-    themeStates: Map<String, ThemeInstallState>,
-    onThemeClick: (Theme) -> Unit,
-) {
-    themes.chunked(3).forEach { rowThemes ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            rowThemes.forEach { theme ->
-                RailThemeCard(
-                    theme = theme,
-                    installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled,
-                    onClick = { onThemeClick(theme) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            repeat(3 - rowThemes.size) {
-                Spacer(modifier = Modifier.weight(1f))
-            }
         }
     }
 }
@@ -855,10 +1117,10 @@ private fun PackHeader(name: String) {
     Text(
         text = name,
         style = MaterialTheme.typography.titleMediumEmphasized,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
     )
 }
 
@@ -866,179 +1128,172 @@ private fun PackHeader(name: String) {
 private fun ThemeListItem(
     theme: Theme,
     installState: ThemeInstallState,
-    onClick: () -> Unit
+    position: PreferencePosition = PreferencePosition.Single,
+    onClick: () -> Unit,
 ) {
-    Box(
+    val haptics = rememberExpressiveHaptics()
+    val shape = preferenceShape(position)
+    val isActive = installState is ThemeInstallState.Installed
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
+                indication = ripple(),
+                onClick = {
+                    haptics.performConfirm()
+                    onClick()
+                },
             )
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        ExpressiveMorphContainer(
+            active = isActive,
+            inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+            activePreset = ExpressiveShapePreset.COOKIE_7,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(56.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(MaterialTheme.shapes.small)
-            ) {
-                val isInstalled = installState is ThemeInstallState.Installed ||
-                                  installState is ThemeInstallState.InstalledInactive
-                val previewMeta = remember(theme.id) {
-                    val pkg = theme.overlays.firstOrNull()?.packageName ?: ""
-                    val cat = theme.category.ifEmpty { theme.overlays.firstOrNull()?.componentId ?: "" }
-                    ThemePreviewMeta(
-                        packageName = pkg,
-                        isBattery = pkg.contains("battery") || cat.contains("battery"),
-                        isBackGesture = pkg.contains("back_gesture") || cat.contains("back_gesture"),
-                        isChargingAnim = pkg.contains("charging_animation") || cat.contains("charging_animation"),
-                    )
-                }
-                val packageName = previewMeta.packageName
-                val isBattery = previewMeta.isBattery
-                val isBackGesture = previewMeta.isBackGesture
-                val isChargingAnim = previewMeta.isChargingAnim
-                val ctx = LocalContext.current
-                val previewResIds = remember(packageName) { getLocalPreviewResIds(ctx, packageName) }
+            val isInstalled = installState is ThemeInstallState.Installed ||
+                installState is ThemeInstallState.InstalledInactive
+            val previewMeta = remember(theme.id) {
+                val pkg = theme.overlays.firstOrNull()?.packageName ?: ""
+                val cat = theme.category.ifEmpty { theme.overlays.firstOrNull()?.componentId ?: "" }
+                ThemePreviewMeta(
+                    packageName = pkg,
+                    isBattery = pkg.contains("battery") || cat.contains("battery"),
+                    isBackGesture = pkg.contains("back_gesture") || cat.contains("back_gesture"),
+                    isChargingAnim = pkg.contains("charging_animation") || cat.contains("charging_animation"),
+                )
+            }
+            val packageName = previewMeta.packageName
+            val ctx = LocalContext.current
+            val previewResIds = remember(packageName) { previewResIdsFor(ctx, packageName) }
 
-                run {
-                    if (previewResIds.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(previewResIds.first()),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp),
-                                colorFilter = ColorFilter.tint(
-                                    MaterialTheme.colorScheme.onSurface),
-                            )
-                        }
-                    } else if (isBattery) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            BatteryStylePreview(
+            when {
+                previewResIds.isNotEmpty() -> {
+                    Image(
+                        painter = painterResource(previewResIds.first()),
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+                    )
+                }
+                previewMeta.isBattery -> BatteryStylePreview(
+                    packageName = packageName,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                previewMeta.isBackGesture -> BackGesturePreview(modifier = Modifier.fillMaxSize())
+                previewMeta.isChargingAnim -> ChargingAnimationBannerPreview(
+                    packageName = packageName,
+                    modifier = Modifier.fillMaxSize(),
+                    animate = false,
+                )
+                theme.previewImages.isNotEmpty() -> AsyncNetworkImage(
+                    url = theme.previewImages.first(),
+                    contentDescription = theme.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    errorContent = {
+                        if (isInstalled && packageName.isNotEmpty()) {
+                            ThemePackagePreview(
                                 packageName = packageName,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                showSingleIcon = true,
                             )
-                        }
-                    } else if (isBackGesture) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            BackGesturePreview(modifier = Modifier.fillMaxSize())
-                        }
-                    } else if (isChargingAnim) {
-                        ChargingAnimationBannerPreview(
-                            packageName = packageName,
-                            modifier = Modifier.fillMaxSize(),
-                            animate = false,
-                        )
-                    } else if (theme.previewImages.isNotEmpty()) {
-                        AsyncNetworkImage(
-                            url = theme.previewImages.first(),
-                            contentDescription = theme.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                            errorContent = {
-                                if (isInstalled && packageName.isNotEmpty()) {
-                                    ThemePackagePreview(
-                                        packageName = packageName,
-                                        modifier = Modifier.fillMaxSize(),
-                                        showSingleIcon = true
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(MaterialTheme.colorScheme.surfaceContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Palette,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(24.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        )
-                    } else if (isInstalled && packageName.isNotEmpty()) {
-                        ThemePackagePreview(
-                            packageName = packageName,
-                            modifier = Modifier.fillMaxSize(),
-                            showSingleIcon = true
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        } else {
                             Icon(
-                                imageVector = Icons.Default.Palette,
+                                imageVector = categoryIcon(theme),
                                 contentDescription = null,
                                 modifier = Modifier.size(24.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    }
-                }
+                    },
+                )
+                isInstalled && packageName.isNotEmpty() -> ThemePackagePreview(
+                    packageName = packageName,
+                    modifier = Modifier.fillMaxSize(),
+                    showSingleIcon = true,
+                )
+                else -> Icon(
+                    imageVector = categoryIcon(theme),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = theme.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = theme.name,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = theme.description.ifEmpty { theme.author.ifEmpty { theme.category } },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        when (installState) {
+            is ThemeInstallState.Downloading -> {
+                ExpressiveWavyCircularProgress(
+                    progress = installState.progress,
+                    size = 24.dp,
+                    strokeWidth = 3.dp,
                 )
-                Text(
-                    text = theme.description.ifEmpty { theme.category },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            }
+            is ThemeInstallState.Installing -> {
+                ExpressiveMorphLoadingIndicator(
+                    size = 28.dp,
+                    contained = false,
                 )
-                
-                val stateText = when (installState) {
-                    is ThemeInstallState.Installed -> "Active"
-                    is ThemeInstallState.InstalledInactive -> "Installed"
-                    else -> null
-                }
-                stateText?.let {
+            }
+            is ThemeInstallState.Installed -> {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
                     Text(
-                        text = "✓ $it",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = stringResource(R.string.active),
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
-            
+            is ThemeInstallState.InstalledInactive -> {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.installed),
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+            else -> Unit
         }
     }
 }
@@ -1047,20 +1302,21 @@ private fun ThemeListItem(
 private fun LoadingState() {
     Box(
         modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
         ) {
-            ContainedLoadingIndicator(
-                containerShape = CircleShape,
+            ExpressiveMorphLoadingIndicator(
+                size = 56.dp,
+                contained = true,
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.loading_themes),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -1069,43 +1325,54 @@ private fun LoadingState() {
 @Composable
 private fun ErrorState(
     message: String,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
 ) {
     Box(
         modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(32.dp)
+            modifier = Modifier.padding(32.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.ErrorOutline,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            ExpressiveMorphContainer(
+                active = false,
+                inactivePreset = ExpressiveShapePreset.COOKIE_7,
+                activePreset = ExpressiveShapePreset.SOFT_BURST,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(64.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(R.string.failed_to_load_themes),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.titleMediumEmphasized,
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onRetry) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+            ExpressiveMorphButton(
+                onClick = onRetry,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ) {
                 Text(stringResource(R.string.retry))
             }
         }
@@ -1116,61 +1383,44 @@ private fun ErrorState(
 private fun EmptyState(isSearching: Boolean) {
     Box(
         modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(24.dp),
         ) {
-            Icon(
-                imageVector = if (isSearching) Icons.Default.SearchOff else Icons.Default.Inbox,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            ExpressiveMorphContainer(
+                active = false,
+                inactivePreset = ExpressiveShapePreset.COOKIE_9,
+                activePreset = ExpressiveShapePreset.SOFT_BURST,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(64.dp),
+            ) {
+                Icon(
+                    imageVector = if (isSearching) Icons.Rounded.SearchOff else Icons.Rounded.Inbox,
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = stringResource(if (isSearching) R.string.no_themes_found else R.string.no_themes_available),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                text = stringResource(
+                    if (isSearching) R.string.no_themes_found else R.string.no_themes_available,
+                ),
+                style = MaterialTheme.typography.titleMediumEmphasized,
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = stringResource(
                     if (isSearching) R.string.try_different_search
-                    else R.string.check_back_later
+                    else R.string.check_back_later,
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
     }
-}
-
-private val sPreviewMapCache = mutableMapOf<String, String>()
-private var sPreviewMapLoaded = false
-private val sPreviewIdsCache = mutableMapOf<String, List<Int>>()
-
-private fun getLocalPreviewResIds(context: android.content.Context, packageName: String): List<Int> {
-    if (!sPreviewMapLoaded) {
-        try {
-            val entries = context.resources.getStringArray(R.array.overlay_preview_map)
-            for (entry in entries) {
-                val parts = entry.split("|", limit = 2)
-                if (parts.size == 2) sPreviewMapCache[parts[0]] = parts[1]
-            }
-        } catch (_: Exception) {}
-        sPreviewMapLoaded = true
-    }
-    sPreviewIdsCache[packageName]?.let { return it }
-    val prefix = sPreviewMapCache[packageName] ?: run {
-        sPreviewIdsCache[packageName] = emptyList()
-        return emptyList()
-    }
-    val ids = (1..4).mapNotNull { i ->
-        val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
-        if (id != 0) id else null
-    }
-    sPreviewIdsCache[packageName] = ids
-    return ids
 }

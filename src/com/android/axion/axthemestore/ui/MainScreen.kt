@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,29 +18,85 @@
 
 package com.android.axion.axthemestore.ui
 
-import android.content.Context
 import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.*
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
-import androidx.navigation.compose.*
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
+import com.android.axion.compose.expressive.ExpressiveFloatingToolbar
+import com.android.axion.compose.expressive.ExpressiveMorphButton
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.ExpressiveToolbarIconButton
+import com.android.axion.compose.expressive.rememberExpressiveHaptics
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+
+private enum class TopLevelDestination(
+    val route: String,
+    @StringRes val labelRes: Int,
+    val icon: ImageVector,
+) {
+    THEMES("themes", R.string.themes, Icons.Rounded.Palette),
+    ICON_PACKS("icon_packs", R.string.app_icon_packs, Icons.Rounded.Apps),
+    SYSTEM_THEMES("system_themes", R.string.system_themes_title, Icons.Rounded.Tune),
+    INSTALLED("installed_components", R.string.installed, Icons.Rounded.Layers),
+}
 
 @Composable
 fun MainScreen(viewModel: ThemeStoreViewModel) {
     val navController = rememberNavController()
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val haptics = rememberExpressiveHaptics()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -53,7 +109,7 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
-    
+
     DisposableEffect(context) {
         val packageReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -61,81 +117,216 @@ fun MainScreen(viewModel: ThemeStoreViewModel) {
                 viewModel.loadIconPacks()
             }
         }
-        
+
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
         }
-        
+
         context.registerReceiver(packageReceiver, filter)
         onDispose {
             context.unregisterReceiver(packageReceiver)
         }
     }
-    
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val topLevelRoutes = TopLevelDestination.entries.map { it.route }.toSet()
+    val showFloatingToolbar = currentRoute == null || currentRoute in topLevelRoutes
+
     val motionScheme = MaterialTheme.motionScheme
-    NavHost(
-        navController = navController,
-        startDestination = "themes",
-        enterTransition = { fadeIn(motionScheme.defaultEffectsSpec()) },
-        exitTransition = { fadeOut(motionScheme.defaultEffectsSpec()) },
-        popEnterTransition = { fadeIn(motionScheme.defaultEffectsSpec()) },
-        popExitTransition = { fadeOut(motionScheme.defaultEffectsSpec()) }
-    ) {
-        composable("themes") {
-            ThemeStoreScreen(
-                viewModel = viewModel,
-                onThemeClick = { theme ->
-                    navController.navigate("detail/${theme.id}")
-                },
-                onNavigateToCategory = { categoryId ->
-                    navController.navigate("category/$categoryId")
-                },
-                onNavigateToInstalledComponents = {
-                    navController.navigate("installed_components")
-                }
-            )
-        }
+    val spatialEnter: EnterTransition = if (reducedMotion) {
+        EnterTransition.None
+    } else {
+        fadeIn(motionScheme.defaultEffectsSpec()) +
+            scaleIn(initialScale = 0.96f, animationSpec = motionScheme.defaultSpatialSpec())
+    }
+    val spatialExit: ExitTransition = if (reducedMotion) {
+        ExitTransition.None
+    } else {
+        fadeOut(motionScheme.fastEffectsSpec()) +
+            scaleOut(targetScale = 0.98f, animationSpec = motionScheme.fastSpatialSpec())
+    }
 
-        composable("installed_components") {
-            InstalledComponentsScreen(
-                viewModel = viewModel,
-                onBackClick = { navController.popBackStack() }
-            )
+    fun navigateTopLevel(destination: TopLevelDestination) {
+        if (currentRoute == destination.route) return
+        haptics.performStepTick()
+        navController.navigate(destination.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
         }
+    }
 
-        composable(
-            route = "category/{categoryId}",
-            arguments = listOf(navArgument("categoryId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val categoryId = backStackEntry.arguments?.getString("categoryId")
-            categoryId?.let {
-                CategoryThemesScreen(
-                    categoryId = it,
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = TopLevelDestination.THEMES.route,
+            modifier = Modifier.fillMaxSize(),
+            enterTransition = { spatialEnter },
+            exitTransition = { spatialExit },
+            popEnterTransition = { spatialEnter },
+            popExitTransition = { spatialExit },
+        ) {
+            composable(TopLevelDestination.THEMES.route) {
+                ThemeStoreScreen(
                     viewModel = viewModel,
                     onThemeClick = { theme ->
+                        haptics.performConfirm()
                         navController.navigate("detail/${theme.id}")
                     },
-                    onBackClick = { navController.popBackStack() }
+                    onNavigateToCategory = { categoryId ->
+                        haptics.performStepTick()
+                        navController.navigate("category/$categoryId")
+                    },
+                    onNavigateToInstalledComponents = {
+                        navigateTopLevel(TopLevelDestination.INSTALLED)
+                    },
                 )
+            }
+
+            composable(TopLevelDestination.ICON_PACKS.route) {
+                IconPackListScreen(viewModel = viewModel)
+            }
+
+            composable(TopLevelDestination.SYSTEM_THEMES.route) {
+                SystemThemePackagesScreen(viewModel = viewModel)
+            }
+
+            composable(TopLevelDestination.INSTALLED.route) {
+                InstalledComponentsScreen(
+                    viewModel = viewModel,
+                    onBackClick = if (navController.previousBackStackEntry != null) {
+                        { navController.popBackStack() }
+                    } else {
+                        null
+                    },
+                )
+            }
+
+            composable(
+                route = "category/{categoryId}",
+                arguments = listOf(navArgument("categoryId") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val categoryId = backStackEntry.arguments?.getString("categoryId")
+                categoryId?.let {
+                    CategoryThemesScreen(
+                        categoryId = it,
+                        viewModel = viewModel,
+                        onThemeClick = { theme ->
+                            haptics.performConfirm()
+                            navController.navigate("detail/${theme.id}")
+                        },
+                        onBackClick = { navController.popBackStack() },
+                    )
+                }
+            }
+
+            composable(
+                route = "detail/{themeId}",
+                arguments = listOf(navArgument("themeId") { type = NavType.StringType }),
+            ) { backStackEntry ->
+                val themeId = backStackEntry.arguments?.getString("themeId")
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val theme = uiState.themes.find { it.id == themeId }
+
+                theme?.let {
+                    ThemeDetailScreen(
+                        theme = it,
+                        viewModel = viewModel,
+                        onBackClick = { navController.popBackStack() },
+                    )
+                }
             }
         }
 
-        composable(
-            route = "detail/{themeId}",
-            arguments = listOf(navArgument("themeId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val themeId = backStackEntry.arguments?.getString("themeId")
-            val uiState = viewModel.uiState.value
-            val theme = uiState.themes.find { it.id == themeId }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            if (reducedMotion) {
+                if (showFloatingToolbar) {
+                    ThemeStoreNavigationToolbar(
+                        currentRoute = currentRoute ?: TopLevelDestination.THEMES.route,
+                        onSelectDestination = ::navigateTopLevel,
+                    )
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = showFloatingToolbar,
+                    enter = fadeIn(motionScheme.fastEffectsSpec()) +
+                        slideInVertically(
+                            animationSpec = motionScheme.defaultSpatialSpec(),
+                            initialOffsetY = { it },
+                        ),
+                    exit = fadeOut(motionScheme.fastEffectsSpec()) +
+                        slideOutVertically(
+                            animationSpec = motionScheme.fastSpatialSpec(),
+                            targetOffsetY = { it },
+                        ),
+                ) {
+                    ThemeStoreNavigationToolbar(
+                        currentRoute = currentRoute ?: TopLevelDestination.THEMES.route,
+                        onSelectDestination = ::navigateTopLevel,
+                    )
+                }
+            }
+        }
+    }
+}
 
-            theme?.let {
-                ThemeDetailScreen(
-                    theme = it,
-                    viewModel = viewModel,
-                    onBackClick = { navController.popBackStack() }
+@Composable
+private fun ThemeStoreNavigationToolbar(
+    currentRoute: String,
+    onSelectDestination: (TopLevelDestination) -> Unit,
+) {
+    ExpressiveFloatingToolbar(
+        frosted = true,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        elevation = 8.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        TopLevelDestination.entries.forEach { destination ->
+            val selected = currentRoute == destination.route
+            val label = stringResource(destination.labelRes)
+            if (selected) {
+                ExpressiveMorphButton(
+                    onClick = { onSelectDestination(destination) },
+                    selected = true,
+                    restingPreset = ExpressiveShapePreset.PILL,
+                    pressedPreset = ExpressiveShapePreset.SQUIRCLE,
+                    selectedPreset = ExpressiveShapePreset.PILL,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    hapticOnClick = false,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                ExpressiveToolbarIconButton(
+                    icon = destination.icon,
+                    contentDescription = label,
+                    selected = false,
+                    onClick = { onSelectDestination(destination) },
                 )
             }
         }

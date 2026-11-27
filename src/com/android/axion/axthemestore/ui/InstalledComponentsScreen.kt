@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,258 +12,321 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
-*/
+ */
 
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package com.android.axion.axthemestore.ui
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SettingsApplications
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.SwipeLeft
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
-import com.android.axion.axthemestore.engine.ThemeEngineProxy
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
+import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.preferences.LocalPreferencePosition
+import com.android.axion.compose.preferences.PreferenceGroup
+import com.android.axion.compose.preferences.preferenceShape
+import com.android.axion.compose.scaffold.AxionLargeTopAppBar
+import com.android.axion.compose.scaffold.ExpressiveBackButton
 
 @Composable
 fun InstalledComponentsScreen(
     viewModel: ThemeStoreViewModel,
-    onBackClick: () -> Unit
+    onBackClick: (() -> Unit)? = null,
 ) {
     val categoryThemes by viewModel.categoryThemesState.collectAsStateWithLifecycle()
-    val iconTheme = remember { mutableStateOf<String?>(null) }
+    val reducedMotion = rememberExpressiveReducedMotion()
 
-    LaunchedEffect(Unit) {
-        val proxy = ThemeEngineProxy(viewModel.getApplication())
-        iconTheme.value = proxy.getIconTheme()
-    }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+        snapAnimationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.defaultSpatialSpec()
+        },
+    )
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceBright,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.installed_components),
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                ),
+            AxionLargeTopAppBar(
+                title = stringResource(R.string.installed_components),
                 scrollBehavior = scrollBehavior,
+                collapsedByDefault = false,
+                containerColor = MaterialTheme.colorScheme.surface,
+                navigationIcon = if (onBackClick != null) {
+                    { ExpressiveBackButton(onClick = onBackClick) }
+                } else {
+                    {}
+                },
             )
-        }
+        },
     ) { paddingValues ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(top = paddingValues.calculateTopPadding())
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = ThemeStoreTokens.FloatingToolbarClearance,
+                ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
-                Column(
-                    modifier = Modifier.padding(bottom = 8.dp)
+            // Hero Summary Bento Card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ThemeStoreTokens.BentoCardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                ExpressiveMorphContainer(
+                    active = categoryThemes.isNotEmpty(),
+                    inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                    activePreset = ExpressiveShapePreset.COOKIE_9,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(52.dp),
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.active_theme_components),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = stringResource(R.string.active_theme_components_desc),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            
+
             if (categoryThemes.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.icon_theme_components))
-                }
-                
-                items(categoryThemes.entries.toList()) { (category, packageName) ->
-                    ComponentCard(
-                        componentName = getCategoryDisplayName(category),
-                        packageOrId = packageName,
-                        icon = getCategoryIcon(category),
-                        isBuiltIn = false
-                    )
-                }
-            } else {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Palette,
-                                contentDescription = null,
-                                modifier = Modifier.size(48.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = stringResource(R.string.no_icon_themes_installed),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.browse_for_icon_themes),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                val entries = categoryThemes.entries.toList()
+                PreferenceGroup(title = stringResource(R.string.icon_theme_components)) {
+                    entries.forEach { (category, packageName) ->
+                        item {
+                            SegmentedComponentRow(
+                                componentName = getCategoryDisplayName(category),
+                                packageOrId = packageName,
+                                icon = getCategoryIcon(category),
+                                onClear = { viewModel.clearCategoryTheme(category) },
                             )
                         }
                     }
                 }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ThemeStoreTokens.BentoCardShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ExpressiveMorphContainer(
+                        active = false,
+                        inactivePreset = ExpressiveShapePreset.COOKIE_7,
+                        activePreset = ExpressiveShapePreset.SOFT_BURST,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(64.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(R.string.no_icon_themes_installed),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.browse_for_icon_themes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-    )
-}
-
-@Composable
-private fun ComponentCard(
+private fun SegmentedComponentRow(
     componentName: String,
     packageOrId: String,
     icon: ImageVector,
-    isBuiltIn: Boolean
+    onClear: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        shape = MaterialTheme.shapes.small
+    val shape = preferenceShape(LocalPreferencePosition.current)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+        ExpressiveMorphContainer(
+            active = true,
+            inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+            activePreset = ExpressiveShapePreset.COOKIE_7,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(44.dp),
         ) {
-            Surface(
-                modifier = Modifier.size(48.dp),
-                shape = MaterialTheme.shapes.extraSmall,
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            
-            Spacer(modifier = Modifier.width(16.dp))
-            
-            Column(
-                modifier = Modifier.weight(1f)
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+
+        Spacer(modifier = Modifier.width(16.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = componentName,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = packageOrId.substringAfterLast('.'),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = componentName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (isBuiltIn) packageOrId else packageOrId.substringAfterLast('.'),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = stringResource(R.string.active),
+                    style = MaterialTheme.typography.labelSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
-            
-            if (!isBuiltIn) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = stringResource(R.string.active),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+
+            ExpressiveMorphContainer(
+                active = false,
+                inactivePreset = ExpressiveShapePreset.PILL,
+                activePreset = ExpressiveShapePreset.SQUIRCLE,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = onClear,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.disable),
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
 }
 
 private fun getCategoryDisplayName(categoryId: String): String {
-    return when (categoryId) {
-        "android" -> "Android Framework"
-        "systemui" -> "System UI"
-        "wifi" -> "WiFi Icons"
-        "signal" -> "Signal Icons"
-        "back_gesture" -> "Back Gesture"
-        "charging_animation" -> "Charging Animation"
-        "battery_style" -> "Battery Style"
-        else -> categoryId.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    return when {
+        categoryId.endsWith("android") -> "Android Framework"
+        categoryId.endsWith("systemui") -> "System UI"
+        categoryId.contains("wifi") -> "WiFi Icons"
+        categoryId.contains("signal") -> "Signal Icons"
+        categoryId.contains("back_gesture") -> "Back Gesture"
+        categoryId.contains("charging_animation") -> "Charging Animation"
+        categoryId.contains("battery_style") -> "Battery Style"
+        else -> categoryId.substringAfterLast('.').replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 }
 
 private fun getCategoryIcon(categoryId: String): ImageVector {
-    return when (categoryId) {
-        "wifi" -> Icons.Default.Wifi
-        "signal" -> Icons.Default.SignalCellularAlt
-        "systemui" -> Icons.Default.SettingsApplications
-        "android" -> Icons.Default.Android
-        "back_gesture" -> Icons.Default.SwipeLeft
-        "charging_animation" -> Icons.Default.Bolt
-        "battery_style" -> Icons.Default.BatteryFull
-        else -> Icons.Default.Category
+    return when {
+        categoryId.contains("wifi") -> Icons.Rounded.Wifi
+        categoryId.contains("signal") -> Icons.Rounded.SignalCellularAlt
+        categoryId.endsWith("systemui") -> Icons.Rounded.SettingsApplications
+        categoryId.endsWith("android") -> Icons.Rounded.Android
+        categoryId.contains("back_gesture") -> Icons.Rounded.SwipeLeft
+        categoryId.contains("charging_animation") -> Icons.Rounded.Bolt
+        categoryId.contains("battery_style") -> Icons.Rounded.BatteryFull
+        else -> Icons.Rounded.Category
     }
 }

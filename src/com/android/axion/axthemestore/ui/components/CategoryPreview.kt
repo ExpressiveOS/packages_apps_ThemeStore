@@ -14,31 +14,48 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalGlideComposeApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalGlideComposeApi::class)
 
 package com.android.axion.axthemestore.ui.components
 
-import android.content.Context
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.PathParser
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -47,15 +64,139 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.android.axion.axthemestore.R
-import com.android.axion.axthemestore.data.ThumbnailPreloader
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
+import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.rememberExpressiveHaptics
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.theme.EmphasizedTabularStyle
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
-import com.bumptech.glide.integration.compose.GlideImage
 import kotlin.math.min
+
+/**
+ * 24.dp M3 Expressive tonal bento category preview tile (`surfaceContainerLow` / `surfaceContainer`)
+ * with morphing `ExpressiveMorphContainer` icon badge and tabular count chip.
+ */
+@Composable
+fun CategoryBentoPreviewCard(
+    title: String,
+    icon: ImageVector,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val haptics = rememberExpressiveHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) 0.96f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.fastSpatialSpec()
+        },
+        label = "CategoryBentoCardScale",
+    )
+
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val titleColor = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(ThemeStoreTokens.BentoCardShape)
+            .background(containerColor)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                onClick = {
+                    haptics.performStepTick()
+                    onClick()
+                },
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExpressiveMorphContainer(
+                active = selected,
+                inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                activePreset = ExpressiveShapePreset.COOKIE_7,
+                containerColor = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                contentColor = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+                modifier = Modifier.size(42.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            if (count > 0) {
+                ExpressiveMorphContainer(
+                    active = selected,
+                    inactivePreset = ExpressiveShapePreset.PILL,
+                    activePreset = ExpressiveShapePreset.PILL,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
+                ) {
+                    Text(
+                        text = count.toString(),
+                        style = EmphasizedTabularStyle(MaterialTheme.typography.labelMediumEmphasized),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMediumEmphasized,
+            color = titleColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 private data class BatteryShapeSpec(
     val pathData: String,
@@ -120,9 +261,9 @@ fun BatteryStylePreview(packageName: String, modifier: Modifier = Modifier) {
     val shapeKey = packageName.substringAfterLast('.')
     val spec = BATTERY_SHAPES[shapeKey] ?: return
 
-    val strokeColorArgb = MaterialTheme.colorScheme.onSurface.toArgb()
-    val fillColorArgb = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f).toArgb()
-    val accentColorArgb = MaterialTheme.colorScheme.onSurface.toArgb()
+    val strokeColorArgb = MaterialTheme.colorScheme.primary.toArgb()
+    val fillColorArgb = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f).toArgb()
+    val accentColorArgb = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
 
     val basePath: Path = remember(spec) { PathParser.createPathFromPathData(spec.pathData) }
     val baseFillPath: Path? = remember(spec) {
@@ -143,19 +284,26 @@ fun BatteryStylePreview(packageName: String, modifier: Modifier = Modifier) {
         modifier = modifier.drawWithContent {
             val vw = spec.viewportWidth
             val vh = spec.viewportHeight
-            val scale = min(size.width / vw, size.height / vh) * 0.75f
+            val scale = min(size.width / vw, size.height / vh) * 0.72f
             val dx = (size.width - vw * scale) / 2f
             val dy = (size.height - vh * scale) / 2f
             matrix.reset()
             matrix.setScale(scale, scale)
             matrix.postTranslate(dx, dy)
 
-            outlinePath.set(basePath); outlinePath.transform(matrix)
-            baseFillPath?.let { fillPath.set(it); fillPath.transform(matrix) }
-            baseAccentPath?.let { accentPath.set(it); accentPath.transform(matrix) }
+            outlinePath.set(basePath)
+            outlinePath.transform(matrix)
+            baseFillPath?.let {
+                fillPath.set(it)
+                fillPath.transform(matrix)
+            }
+            baseAccentPath?.let {
+                accentPath.set(it)
+                accentPath.transform(matrix)
+            }
 
             strokePaint.color = strokeColorArgb
-            strokePaint.strokeWidth = scale * 0.7f
+            strokePaint.strokeWidth = scale * 0.72f
             fillPaint.color = fillColorArgb
             accentPaint.color = accentColorArgb
 
@@ -171,7 +319,7 @@ fun BatteryStylePreview(packageName: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun BackGesturePreview(modifier: Modifier = Modifier) {
-    val dotColor = MaterialTheme.colorScheme.onSurface
+    val dotColor = MaterialTheme.colorScheme.primary
     Box(
         modifier = modifier.drawWithContent {
             drawDotTrail(dotColor)
@@ -184,7 +332,7 @@ private fun DrawScope.drawDotTrail(color: Color) {
     val d = density
     val lengthPx = 12f * d
     val heightPx = 13.5f * d
-    val strokePx = 1.5f * d
+    val strokePx = 1.6f * d
     val scaleFactor = min(size.width, size.height) * 0.4f / (heightPx * 2f)
 
     val r = strokePx * scaleFactor
@@ -198,8 +346,8 @@ private fun DrawScope.drawDotTrail(color: Color) {
         val ratio = i.toFloat() / 3f
         val xPos = originX + scaledX * ratio
         val yPos = scaledY * ratio
-        drawCircle(color, radius = r, center = Offset(xPos, cy + yPos))
-        drawCircle(color, radius = r, center = Offset(xPos, cy - yPos))
+        drawCircle(color.copy(alpha = 1f - ratio * 0.2f), radius = r, center = Offset(xPos, cy + yPos))
+        drawCircle(color.copy(alpha = 1f - ratio * 0.2f), radius = r, center = Offset(xPos, cy - yPos))
     }
 }
 
@@ -208,23 +356,25 @@ private fun MotoChargingPreview(
     modifier: Modifier = Modifier,
     animate: Boolean = true,
 ) {
-    val progress = if (animate) {
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val shouldAnimate = animate && !reducedMotion
+    val progress = if (shouldAnimate) {
         val infiniteTransition = rememberInfiniteTransition(label = "moto_progress")
         val animated by infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 100f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2500, easing = LinearEasing)
+                animation = tween(durationMillis = 2500, easing = LinearEasing),
             ),
             label = "progress",
         )
         animated
     } else {
-        45f
+        68f
     }
 
-    val arcColor = Color(0xFF1C6AFF)
-    val thinRingColor = Color(0xFF1C6AFF).copy(alpha = 0.35f)
+    val arcColor = MaterialTheme.colorScheme.primary
+    val thinRingColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     val textColor = Color.White
 
     Box(
@@ -254,7 +404,7 @@ private fun MotoChargingPreview(
                 useCenter = false,
                 topLeft = Offset(arcLeft, arcTop),
                 size = arcSize,
-                style = Stroke(width = 3f, cap = StrokeCap.Round)
+                style = Stroke(width = 3f, cap = StrokeCap.Round),
             )
 
             val sweepAngle = progress / 100f * 345f
@@ -265,7 +415,7 @@ private fun MotoChargingPreview(
                 useCenter = false,
                 topLeft = Offset(arcLeft, arcTop),
                 size = arcSize,
-                style = Stroke(width = squareSide * 0.09f, cap = StrokeCap.Round)
+                style = Stroke(width = squareSide * 0.09f, cap = StrokeCap.Round),
             )
 
             drawIntoCanvas { canvas ->
@@ -275,6 +425,7 @@ private fun MotoChargingPreview(
                     isFakeBoldText = true
                     isAntiAlias = true
                     textAlign = Paint.Align.CENTER
+                    fontFeatureSettings = "tnum"
                 }
                 val percentPaint = Paint().apply {
                     color = textColor.copy(alpha = 0.7f).toArgb()
@@ -306,7 +457,6 @@ private val NOTHING_FRAMES = listOf(
     R.drawable.preview_charging_nothing_ripple_41,
 )
 
-
 @Composable
 fun ChargingAnimationBannerPreview(
     packageName: String,
@@ -320,14 +470,15 @@ fun ChargingAnimationBannerPreview(
     }
     if (style != "nothing") return
 
+    val reducedMotion = rememberExpressiveReducedMotion()
     val frameCount = NOTHING_FRAMES.size
-    val frameIndex = if (animate) {
+    val frameIndex = if (animate && !reducedMotion) {
         val infiniteTransition = rememberInfiniteTransition(label = "charging_anim")
         val animatedIndex by infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = frameCount.toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = frameCount * 80, easing = LinearEasing)
+                animation = tween(durationMillis = frameCount * 80, easing = LinearEasing),
             ),
             label = "frame_index",
         )

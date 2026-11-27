@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,35 +12,66 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
-*/
+ */
 
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalGlideComposeApi::class)
 
 package com.android.axion.axthemestore.ui.components
 
+import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SignalCellular4Bar
+import androidx.compose.material.icons.rounded.Update
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import android.content.Context
-import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
-import com.bumptech.glide.integration.compose.GlideImage
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.axion.axthemestore.R
@@ -48,88 +79,185 @@ import com.android.axion.axthemestore.data.model.Theme
 import com.android.axion.axthemestore.data.model.ThemeInstallState
 import com.android.axion.axthemestore.data.model.formatFileSize
 import com.android.axion.axthemestore.data.model.hasUpdate
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
+import com.android.axion.compose.expressive.ExpressiveMorphButton
+import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.ExpressiveWavyCircularProgress
+import com.android.axion.compose.expressive.ExpressiveWavyLinearProgress
+import com.android.axion.compose.expressive.rememberExpressiveHaptics
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.theme.EmphasizedTabularStyle
+import com.android.axion.compose.theme.withTabularNums
+import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
+import com.bumptech.glide.integration.compose.GlideImage
 
+/**
+ * 24.dp M3 Expressive tonal bento card (`surfaceContainerLow` outer + `surfaceContainer` stage)
+ * with morphing `ExpressiveMorphContainer` shape badges, wavy download/install progress, and
+ * morphing `ExpressiveMorphButton` *Apply* / *Active* pills.
+ */
 @Composable
 fun ThemeCard(
     theme: Theme,
     installState: ThemeInstallState,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onQuickAction: (() -> Unit)? = null,
 ) {
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val haptics = rememberExpressiveHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) 0.98f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.fastSpatialSpec()
+        },
+        label = "ThemeCardScale",
+    )
+
+    val isActive = installState is ThemeInstallState.Installed &&
+        !theme.hasUpdate(installState.installedVersionCode)
+
     Card(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(ThemeStoreTokens.BentoCardShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                onClick = {
+                    haptics.performConfirm()
+                    onClick()
+                },
+            ),
+        shape = ThemeStoreTokens.BentoCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
-        Column {
+        Column(modifier = Modifier.padding(10.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 10f)
-                    .clip(MaterialTheme.shapes.extraLarge)
+                    .clip(ThemeStoreTokens.BentoStageShape),
             ) {
-                LocalPreviewBox(theme = theme)
+                LocalPreviewBox(theme = theme, installState = installState)
+
+                // Top-start morphing category/pack shape badge
+                ExpressiveMorphContainer(
+                    active = isActive,
+                    inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                    activePreset = ExpressiveShapePreset.COOKIE_7,
+                    containerColor = if (isActive) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                    },
+                    contentColor = if (isActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = categoryIcon(theme),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                // Wavy download progress strip docked at bottom of preview stage
+                if (installState is ThemeInstallState.Downloading) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
+                            )
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        ExpressiveWavyLinearProgress(
+                            progress = installState.progress,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
-            
+
             Column(
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = theme.name,
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (theme.description.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = theme.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
 
-                Text(
-                    text = theme.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Spacer(modifier = Modifier.height(16.dp))
-                
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .clip(MaterialTheme.shapes.small)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = theme.author,
-                                style = MaterialTheme.typography.labelLargeEmphasized,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        if (theme.author.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = theme.author,
+                                    style = MaterialTheme.typography.labelMediumEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
 
                         if (theme.totalFileSize > 0) {
                             Text(
                                 text = theme.totalFileSize.formatFileSize(),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.withTabularNums(),
                                 color = MaterialTheme.colorScheme.outline,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -137,9 +265,10 @@ fun ThemeCard(
                         }
                     }
 
-                    InstallStateBadge(
+                    InstallStateActionPill(
                         state = installState,
                         theme = theme,
+                        onAction = onQuickAction ?: onClick,
                     )
                 }
             }
@@ -148,115 +277,174 @@ fun ThemeCard(
 }
 
 @Composable
-private fun InstallStateBadge(
+fun InstallStateActionPill(
     state: ThemeInstallState,
     theme: Theme,
-    modifier: Modifier = Modifier
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val (icon, backgroundColor, contentColor) = when (state) {
-        is ThemeInstallState.NotInstalled -> Triple(
-            Icons.Default.Download,
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.onPrimary
-        )
+    when (state) {
+        is ThemeInstallState.Downloading -> {
+            Row(
+                modifier = modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ExpressiveWavyCircularProgress(
+                    progress = state.progress,
+                    size = 20.dp,
+                    strokeWidth = 2.5.dp,
+                )
+                Text(
+                    text = "${(state.progress * 100).toInt()}%",
+                    style = EmphasizedTabularStyle(MaterialTheme.typography.labelMediumEmphasized),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        }
+
+        is ThemeInstallState.Installing -> {
+            ExpressiveMorphLoadingIndicator(
+                modifier = modifier,
+                size = 36.dp,
+                contained = true,
+            )
+        }
+
         is ThemeInstallState.Installed -> {
-            if (theme.hasUpdate(state.installedVersionCode)) {
-                Triple(
-                    Icons.Default.Update,
-                    MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
-                )
-            } else {
-                Triple(
-                    Icons.Default.Check,
-                    MaterialTheme.colorScheme.primaryContainer,
+            val hasUpdate = theme.hasUpdate(state.installedVersionCode)
+            ExpressiveMorphButton(
+                onClick = onAction,
+                modifier = modifier,
+                selected = !hasUpdate,
+                restingPreset = ExpressiveShapePreset.PILL,
+                pressedPreset = ExpressiveShapePreset.SQUIRCLE,
+                selectedPreset = ExpressiveShapePreset.PILL,
+                containerColor = if (hasUpdate) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                },
+                contentColor = if (hasUpdate) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
                     MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-        is ThemeInstallState.InstalledInactive -> {
-            if (theme.hasUpdate(state.installedVersionCode)) {
-                Triple(
-                    Icons.Default.Update,
-                    MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
-                )
-            } else {
-                Triple(
-                    Icons.Default.Download,
-                    MaterialTheme.colorScheme.secondaryContainer,
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-        }
-        is ThemeInstallState.PartiallyInstalled -> Triple(
-            Icons.Default.Download,
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer
-        )
-        is ThemeInstallState.Downloading -> Triple(
-            null,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        is ThemeInstallState.Installing -> Triple(
-            null,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        is ThemeInstallState.Error -> Triple(
-            Icons.Default.Error,
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer
-        )
-        is ThemeInstallState.Downloaded -> Triple(
-            Icons.Default.Download,
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer
-        )
-    }
-    
-    Box(
-        modifier = modifier
-            .size(40.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(backgroundColor),
-        contentAlignment = Alignment.Center
-    ) {
-        when (state) {
-            is ThemeInstallState.Downloading -> {
-                val animatedProgress by animateFloatAsState(
-                    targetValue = state.progress,
-                    label = "download_progress"
-                )
-                LoadingIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.size(24.dp),
-                    color = contentColor
-                )
-            }
-            is ThemeInstallState.Installing -> {
-                LoadingIndicator(
-                    modifier = Modifier.size(24.dp),
-                    color = contentColor
-                )
-            }
-            else -> {
-                icon?.let {
+                },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                leadingIcon = {
                     Icon(
-                        imageVector = it,
+                        imageVector = if (hasUpdate) Icons.Rounded.Update else Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(16.dp),
                     )
-                }
+                },
+            ) {
+                Text(
+                    text = if (hasUpdate) {
+                        stringResource(R.string.update_to, theme.version)
+                    } else {
+                        stringResource(R.string.active)
+                    },
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                )
+            }
+        }
+
+        is ThemeInstallState.InstalledInactive -> {
+            val hasUpdate = theme.hasUpdate(state.installedVersionCode)
+            ExpressiveMorphButton(
+                onClick = onAction,
+                modifier = modifier,
+                selected = false,
+                restingPreset = ExpressiveShapePreset.PILL,
+                pressedPreset = ExpressiveShapePreset.SQUIRCLE,
+                containerColor = if (hasUpdate) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                contentColor = if (hasUpdate) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimary
+                },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = if (hasUpdate) {
+                        stringResource(R.string.update_to, theme.version)
+                    } else {
+                        stringResource(R.string.apply)
+                    },
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                )
+            }
+        }
+
+        is ThemeInstallState.Downloaded -> {
+            ExpressiveMorphButton(
+                onClick = onAction,
+                modifier = modifier,
+                restingPreset = ExpressiveShapePreset.PILL,
+                pressedPreset = ExpressiveShapePreset.SQUIRCLE,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.install),
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                )
+            }
+        }
+
+        is ThemeInstallState.Error -> {
+            ExpressiveMorphContainer(
+                active = false,
+                inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                activePreset = ExpressiveShapePreset.PILL,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                onClick = onAction,
+                modifier = modifier.size(38.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = stringResource(R.string.retry),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        is ThemeInstallState.PartiallyInstalled,
+        is ThemeInstallState.NotInstalled -> {
+            ExpressiveMorphContainer(
+                active = false,
+                inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                activePreset = ExpressiveShapePreset.PILL,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                onClick = onAction,
+                modifier = modifier.size(38.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = stringResource(R.string.download),
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun LocalPreviewBox(theme: Theme) {
+private fun LocalPreviewBox(
+    theme: Theme,
+    installState: ThemeInstallState,
+) {
     val context = LocalContext.current
     val packageName = theme.overlays.firstOrNull()?.packageName ?: ""
     val category = theme.category.ifEmpty { theme.overlays.firstOrNull()?.componentId ?: "" }
@@ -265,50 +453,80 @@ private fun LocalPreviewBox(theme: Theme) {
     val isBattery = packageName.contains("battery") || category.contains("battery")
     val isBackGesture = packageName.contains("back_gesture") || category.contains("back_gesture")
     val isChargingAnim = packageName.contains("charging_animation") || category.contains("charging_animation")
+    val isInstalled = installState is ThemeInstallState.Installed ||
+        installState is ThemeInstallState.InstalledInactive
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
-        contentAlignment = Alignment.Center
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+        contentAlignment = Alignment.Center,
     ) {
-        if (resIds.isNotEmpty()) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            ) {
-                resIds.forEach { resId ->
-                    GlideImage(
-                        model = resId,
+        when {
+            resIds.isNotEmpty() -> {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    resIds.forEach { resId ->
+                        GlideImage(
+                            model = resId,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
+                            colorFilter = ColorFilter.tint(
+                                MaterialTheme.colorScheme.onSurface,
+                            ),
+                        )
+                    }
+                }
+            }
+            isBattery -> {
+                BatteryStylePreview(
+                    packageName = packageName,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            isBackGesture -> {
+                BackGesturePreview(modifier = Modifier.fillMaxSize())
+            }
+            isChargingAnim -> {
+                ChargingAnimationBannerPreview(
+                    packageName = packageName,
+                    modifier = Modifier.fillMaxSize(),
+                    animate = false,
+                )
+            }
+            theme.previewImages.isNotEmpty() -> {
+                AsyncNetworkImage(
+                    url = theme.previewImages.first(),
+                    contentDescription = theme.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            isInstalled && packageName.isNotEmpty() -> {
+                ThemePackagePreview(
+                    packageName = packageName,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            else -> {
+                ExpressiveMorphContainer(
+                    active = false,
+                    inactivePreset = ExpressiveShapePreset.COOKIE_9,
+                    activePreset = ExpressiveShapePreset.SOFT_BURST,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(64.dp),
+                ) {
+                    Icon(
+                        imageVector = categoryIcon(theme),
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
-                        colorFilter = ColorFilter.tint(
-                            MaterialTheme.colorScheme.onSurface
-                        ),
+                        modifier = Modifier.size(30.dp),
                     )
                 }
             }
-        } else if (isBattery) {
-            BatteryStylePreview(
-                packageName = packageName,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (isBackGesture) {
-            BackGesturePreview(modifier = Modifier.fillMaxSize())
-        } else if (isChargingAnim) {
-            ChargingAnimationBannerPreview(
-                packageName = packageName,
-                modifier = Modifier.fillMaxSize(),
-                animate = false,
-            )
-        } else {
-            Icon(
-                imageVector = categoryIcon(theme),
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            )
         }
     }
 }
@@ -317,7 +535,7 @@ private val sPreviewPrefixCache = mutableMapOf<String, String>()
 private var sPreviewPrefixLoaded = false
 private val sPreviewIdsCache = mutableMapOf<String, List<Int>>()
 
-private fun previewResIdsFor(context: Context, packageName: String): List<Int> {
+internal fun previewResIdsFor(context: Context, packageName: String): List<Int> {
     if (packageName.isEmpty()) return emptyList()
     if (!sPreviewPrefixLoaded) {
         try {
@@ -342,19 +560,19 @@ private fun previewResIdsFor(context: Context, packageName: String): List<Int> {
     return ids
 }
 
-private fun categoryIcon(theme: Theme): ImageVector {
+internal fun categoryIcon(theme: Theme): ImageVector {
     val category = theme.category.ifEmpty {
         theme.overlays.firstOrNull()?.componentId ?: ""
     }
     return when {
-        "charging" in category -> Icons.Default.BatteryChargingFull
-        "battery" in category -> Icons.Default.BatteryFull
-        "wifi" in category -> Icons.Default.Wifi
-        "signal" in category -> Icons.Default.SignalCellular4Bar
-        "icon_pack" in category -> Icons.Default.Apps
-        "back_gesture" in category -> Icons.Default.Gesture
-        "volume" in category -> Icons.Default.VolumeUp
-        "ui_qs" in category || "qs" in category -> Icons.Default.Dashboard
-        else -> Icons.Default.Palette
+        "charging" in category -> Icons.Rounded.BatteryChargingFull
+        "battery" in category -> Icons.Rounded.BatteryFull
+        "wifi" in category -> Icons.Rounded.Wifi
+        "signal" in category -> Icons.Rounded.SignalCellular4Bar
+        "icon_pack" in category -> Icons.Rounded.Apps
+        "back_gesture" in category -> Icons.Rounded.Gesture
+        "volume" in category -> Icons.Rounded.VolumeUp
+        "ui_qs" in category || "qs" in category -> Icons.Rounded.Dashboard
+        else -> Icons.Rounded.Palette
     }
 }

@@ -41,8 +41,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             AxThemeStoreTheme {
                 Surface(
-                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
-                    color = MaterialTheme.colorScheme.background
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.surface
                 ) {
                     MainScreen(viewModel = viewModel)
                 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,96 +12,140 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
-*/
+ */
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package com.android.axion.axthemestore.ui
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.*
-import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.engine.ThemeEngineProxy
-import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 import com.android.axion.axthemestore.ui.components.AppIconPackPreview
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
+import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
+import com.android.axion.compose.expressive.ExpressiveMorphButton
+import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveSegmentOption
+import com.android.axion.compose.expressive.ExpressiveSegmentedButtonRow
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.preferences.MainSwitchPreference
+import com.android.axion.compose.scaffold.AxionLargeTopAppBar
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
 fun IconPackListScreen(
-    viewModel: ThemeStoreViewModel
+    viewModel: ThemeStoreViewModel,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    
+    val reducedMotion = rememberExpressiveReducedMotion()
+
     LaunchedEffect(Unit) {
         viewModel.loadIconPacks()
         viewModel.loadThemedIconStyle()
     }
-    
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+        snapAnimationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.defaultSpatialSpec()
+        },
+    )
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceBright,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        stringResource(R.string.app_icon_packs),
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                ),
+            AxionLargeTopAppBar(
+                title = stringResource(R.string.app_icon_packs),
                 scrollBehavior = scrollBehavior,
+                collapsedByDefault = false,
+                containerColor = MaterialTheme.colorScheme.surface,
             )
-        }
+        },
     ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(top = paddingValues.calculateTopPadding()),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = ThemeStoreTokens.FloatingToolbarClearance,
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
                 ThemedIconStyleSection(
                     enabled = uiState.themedIconsEnabled,
                     currentStyle = uiState.themedIconStyle,
                     onEnabledChange = { viewModel.setThemedIconsEnabled(it) },
-                    onStyleChange = { viewModel.setThemedIconStyle(it) }
+                    onStyleChange = { viewModel.setThemedIconStyle(it) },
                 )
             }
-            
-            items(uiState.iconPacks) { pack ->
+
+            items(uiState.iconPacks, key = { it.packageName }) { pack ->
                 val isSelected = pack.packageName == (uiState.currentIconPack ?: "")
-                
                 IconPackDetailCard(
                     packageName = pack.packageName,
                     label = pack.label,
                     isSelected = isSelected,
-                    onApplyClick = { viewModel.applyIconPack(pack.packageName) }
+                    onApplyClick = { viewModel.applyIconPack(pack.packageName) },
                 )
             }
         }
@@ -113,174 +157,95 @@ private fun ThemedIconStyleSection(
     enabled: Boolean,
     currentStyle: String,
     onEnabledChange: (Boolean) -> Unit,
-    onStyleChange: (String) -> Unit
+    onStyleChange: (String) -> Unit,
 ) {
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.elevatedCardElevation(
-            defaultElevation = 2.dp
+    val reducedMotion = rememberExpressiveReducedMotion()
+    val styleOptions = listOf(
+        ExpressiveSegmentOption(
+            value = ThemeEngineProxy.Companion.ThemedIconStyle.AXION,
+            label = "${stringResource(R.string.axicons)} (${stringResource(R.string.neutral)})",
+            icon = Icons.Rounded.AutoAwesome,
+        ),
+        ExpressiveSegmentOption(
+            value = ThemeEngineProxy.Companion.ThemedIconStyle.AOSP,
+            label = "${stringResource(R.string.aosp)} (${stringResource(R.string.accent)})",
+            icon = Icons.Rounded.Palette,
+        ),
+    )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        MainSwitchPreference(
+            title = stringResource(R.string.themed_icons),
+            summary = stringResource(R.string.themed_icons_desc),
+            checked = enabled,
+            onCheckedChange = onEnabledChange,
         )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+
+        val styleContent: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ThemeStoreTokens.BentoCardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(20.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.themed_icons),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.themed_icons_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    text = stringResource(R.string.icon_style),
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ThemedIconPreview(
+                        isAxIcons = currentStyle == ThemeEngineProxy.Companion.ThemedIconStyle.AXION,
                     )
                 }
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onEnabledChange
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                ExpressiveSegmentedButtonRow(
+                    options = styleOptions,
+                    selectedValue = currentStyle,
+                    onValueSelected = onStyleChange,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            
+        }
+
+        if (reducedMotion) {
+            if (enabled) {
+                styleContent()
+            }
+        } else {
             AnimatedVisibility(
                 visible = enabled,
-                enter = fadeIn(
-                    animationSpec = MaterialTheme.motionScheme.slowEffectsSpec()
-                ) + expandVertically(
-                    animationSpec = MaterialTheme.motionScheme.slowSpatialSpec()
-                ),
-                exit = fadeOut(
-                    animationSpec = MaterialTheme.motionScheme.slowEffectsSpec()
-                ) + shrinkVertically(
-                    animationSpec = MaterialTheme.motionScheme.slowSpatialSpec()
-                )
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                    expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
             ) {
-                Column {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    
-                    Spacer(modifier = Modifier.height(20.dp))
-                    
-                    Text(
-                        text = stringResource(R.string.icon_style),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ThemedIconPreview(
-                            isAxIcons = currentStyle == ThemeEngineProxy.Companion.ThemedIconStyle.AXION
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    ButtonGroup(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val isAxion = currentStyle == ThemeEngineProxy.Companion.ThemedIconStyle.AXION
-                        val isAosp = currentStyle == ThemeEngineProxy.Companion.ThemedIconStyle.AOSP
-
-                        ToggleButton(
-                            checked = isAxion,
-                            onCheckedChange = { if (it) onStyleChange(ThemeEngineProxy.Companion.ThemedIconStyle.AXION) },
-                            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        ) {
-                            if (isAxion) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.axicons),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (isAxion) FontWeight.Bold else FontWeight.Medium
-                                )
-                                Text(
-                                    text = stringResource(R.string.neutral),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        ToggleButton(
-                            checked = isAosp,
-                            onCheckedChange = { if (it) onStyleChange(ThemeEngineProxy.Companion.ThemedIconStyle.AOSP) },
-                            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        ) {
-                            if (isAosp) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.aosp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (isAosp) FontWeight.Bold else FontWeight.Medium
-                                )
-                                Text(
-                                    text = stringResource(R.string.accent),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
+                styleContent()
             }
         }
     }
 }
 
 @Composable
-private fun ThemedIconPreview(
-    isAxIcons: Boolean
-) {
+private fun ThemedIconPreview(isAxIcons: Boolean) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        PreviewIcon(isAxIcons, IconType.PHONE)
-        PreviewIcon(isAxIcons, IconType.MESSAGES)
-        PreviewIcon(isAxIcons, IconType.CAMERA)
-        PreviewIcon(isAxIcons, IconType.SETTINGS)
+        PreviewIcon(isAxIcons, IconType.PHONE, ExpressiveShapePreset.SQUIRCLE)
+        PreviewIcon(isAxIcons, IconType.MESSAGES, ExpressiveShapePreset.COOKIE_7)
+        PreviewIcon(isAxIcons, IconType.CAMERA, ExpressiveShapePreset.PILL)
+        PreviewIcon(isAxIcons, IconType.SETTINGS, ExpressiveShapePreset.COOKIE_9)
     }
 }
 
@@ -289,34 +254,35 @@ private enum class IconType {
 }
 
 @Composable
-private fun PreviewIcon(isAxIcons: Boolean, type: IconType) {
+private fun PreviewIcon(
+    isAxIcons: Boolean,
+    type: IconType,
+    activeShape: ExpressiveShapePreset,
+) {
     val bgColor = if (isAxIcons) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
+        MaterialTheme.colorScheme.surfaceContainerHighest
     } else {
         MaterialTheme.colorScheme.primaryContainer
     }
-    
     val fgColor = if (isAxIcons) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.onPrimaryContainer
     }
-    
-    val iconSize = if (isAxIcons) 22.dp else 28.dp
-    
-    Box(
-        modifier = Modifier
-            .size(52.dp)
-            .clip(MaterialTheme.shapes.large)
-            .background(bgColor),
-        contentAlignment = Alignment.Center
+    val iconSize = if (isAxIcons) 22.dp else 26.dp
+
+    ExpressiveMorphContainer(
+        active = !isAxIcons,
+        inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+        activePreset = activeShape,
+        containerColor = bgColor,
+        contentColor = fgColor,
+        modifier = Modifier.size(56.dp),
     ) {
-        Canvas(
-            modifier = Modifier.size(iconSize)
-        ) {
+        Canvas(modifier = Modifier.size(iconSize)) {
             val canvasSize = size.minDimension
             val strokeWidth = canvasSize * 0.12f
-            
+
             when (type) {
                 IconType.PHONE -> {
                     val path = Path().apply {
@@ -336,9 +302,10 @@ private fun PreviewIcon(isAxIcons: Boolean, type: IconType) {
                     drawCircle(
                         fgColor,
                         radius = canvasSize * 0.05f,
-                        center = Offset(canvasSize * 0.5f, canvasSize * 0.75f)
+                        center = Offset(canvasSize * 0.5f, canvasSize * 0.75f),
                     )
                 }
+
                 IconType.MESSAGES -> {
                     val path = Path().apply {
                         val w = canvasSize
@@ -358,39 +325,41 @@ private fun PreviewIcon(isAxIcons: Boolean, type: IconType) {
                     }
                     drawPath(path, fgColor)
                 }
+
                 IconType.CAMERA -> {
                     drawRoundRect(
                         fgColor,
                         topLeft = Offset(canvasSize * 0.15f, canvasSize * 0.3f),
                         size = Size(canvasSize * 0.7f, canvasSize * 0.5f),
                         cornerRadius = CornerRadius(canvasSize * 0.08f),
-                        style = Stroke(strokeWidth)
+                        style = Stroke(strokeWidth),
                     )
                     drawCircle(
                         fgColor,
                         radius = canvasSize * 0.15f,
                         center = Offset(canvasSize * 0.5f, canvasSize * 0.55f),
-                        style = Stroke(strokeWidth)
+                        style = Stroke(strokeWidth),
                     )
                     drawRect(
                         fgColor,
                         topLeft = Offset(canvasSize * 0.35f, canvasSize * 0.2f),
-                        size = Size(canvasSize * 0.3f, canvasSize * 0.1f)
+                        size = Size(canvasSize * 0.3f, canvasSize * 0.1f),
                     )
                 }
+
                 IconType.SETTINGS -> {
                     val centerX = canvasSize * 0.5f
                     val centerY = canvasSize * 0.5f
                     val outerRadius = canvasSize * 0.35f
                     val innerRadius = canvasSize * 0.15f
-                    
+
                     val path = Path()
                     for (i in 0 until 6) {
                         val angle = (i * 60f - 90f) * (Math.PI / 180f).toFloat()
                         val x = centerX + outerRadius * cos(angle)
                         val y = centerY + outerRadius * sin(angle)
                         if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        
+
                         val nextAngle = ((i + 1) * 60f - 90f) * (Math.PI / 180f).toFloat()
                         val midAngle = (angle + nextAngle) / 2f
                         val midX = centerX + innerRadius * cos(midAngle)
@@ -398,12 +367,12 @@ private fun PreviewIcon(isAxIcons: Boolean, type: IconType) {
                         path.lineTo(midX, midY)
                     }
                     path.close()
-                    
+
                     drawPath(path, fgColor)
                     drawCircle(
                         bgColor,
                         radius = canvasSize * 0.12f,
-                        center = Offset(centerX, centerY)
+                        center = Offset(centerX, centerY),
                     )
                 }
             }
@@ -416,82 +385,105 @@ private fun IconPackDetailCard(
     packageName: String,
     label: String,
     isSelected: Boolean,
-    onApplyClick: () -> Unit
+    onApplyClick: () -> Unit,
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+        shape = ThemeStoreTokens.BentoCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
+                    .height(164.dp)
+                    .clip(ThemeStoreTokens.BentoStageShape),
             ) {
                 AppIconPackPreview(
                     packageName = packageName,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
-            }
-            
-            Column(
-                modifier = Modifier.padding(16.dp)
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                
-                Spacer(modifier = Modifier.height(4.dp))
-                
-                if (packageName.isNotEmpty()) {
-                    Text(
-                        text = packageName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.default_system_icon_pack),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                ExpressiveMorphContainer(
+                    active = isSelected,
+                    inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                    activePreset = ExpressiveShapePreset.COOKIE_7,
+                    containerColor = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                    },
+                    contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .size(38.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.Apps,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                if (isSelected) {
-                    Button(
-                        onClick = { },
-                        enabled = false,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.active))
-                    }
-                } else {
-                    Button(
-                        onClick = onApplyClick,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.apply))
-                    }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = packageName.ifEmpty { stringResource(R.string.default_system_icon_pack) },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                ExpressiveMorphButton(
+                    onClick = { if (!isSelected) onApplyClick() },
+                    selected = !isSelected,
+                    containerColor = if (isSelected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    },
+                    hapticOnClick = !isSelected,
+                    leadingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                ) {
+                    Text(
+                        text = stringResource(if (isSelected) R.string.active else R.string.apply),
+                    )
                 }
             }
         }

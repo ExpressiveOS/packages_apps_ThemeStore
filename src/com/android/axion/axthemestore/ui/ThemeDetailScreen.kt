@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,39 +14,75 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalFoundationApi::class,
+)
 
 package com.android.axion.axthemestore.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Update
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.data.model.Theme
@@ -58,226 +94,271 @@ import com.android.axion.axthemestore.ui.components.AsyncNetworkImage
 import com.android.axion.axthemestore.ui.components.BackGesturePreview
 import com.android.axion.axthemestore.ui.components.BatteryStylePreview
 import com.android.axion.axthemestore.ui.components.ChargingAnimationBannerPreview
-import com.android.axion.axthemestore.ui.components.ImagePlaceholder
 import com.android.axion.axthemestore.ui.components.ThemePackagePreview
+import com.android.axion.axthemestore.ui.components.categoryIcon
+import com.android.axion.axthemestore.ui.components.previewResIdsFor
+import com.android.axion.axthemestore.ui.theme.ThemeStoreTokens
 import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
+import com.android.axion.compose.expressive.ExpressiveBlurSurface
+import com.android.axion.compose.expressive.ExpressiveMorphButton
+import com.android.axion.compose.expressive.ExpressiveMorphContainer
+import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
+import com.android.axion.compose.expressive.ExpressiveShapePreset
+import com.android.axion.compose.expressive.ExpressiveWavyLinearProgress
+import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
+import com.android.axion.compose.preferences.ExpressiveSwitch
+import com.android.axion.compose.preferences.PreferenceGroup
+import com.android.axion.compose.preferences.LocalPreferencePosition
+import com.android.axion.compose.preferences.preferenceShape
+import com.android.axion.compose.scaffold.AxionLargeTopAppBar
+import com.android.axion.compose.scaffold.ExpressiveBackButton
+import com.android.axion.compose.theme.EmphasizedTabularStyle
+import com.android.axion.compose.theme.withTabularNums
+import androidx.compose.animation.core.snap
 
 @Composable
 fun ThemeDetailScreen(
     theme: Theme,
     viewModel: ThemeStoreViewModel,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
 ) {
     val themeStates by viewModel.themeStates.collectAsStateWithLifecycle()
     val installState = themeStates[theme.id] ?: ThemeInstallState.NotInstalled
     val pendingChanges by viewModel.pendingComponentChanges.collectAsStateWithLifecycle()
     val hasPendingChanges = pendingChanges.containsKey(theme.id)
-    
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val reducedMotion = rememberExpressiveReducedMotion()
+
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
+        snapAnimationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            MaterialTheme.motionScheme.defaultSpatialSpec()
+        },
+    )
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceBright,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Text(
-                        text = theme.name,
-                        fontWeight = FontWeight.Bold,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                ),
+            AxionLargeTopAppBar(
+                title = theme.name,
                 scrollBehavior = scrollBehavior,
+                collapsedByDefault = true,
+                containerColor = MaterialTheme.colorScheme.surface,
+                navigationIcon = { ExpressiveBackButton(onClick = onBackClick) },
             )
         },
         bottomBar = {
-            Surface(
-                tonalElevation = 3.dp,
-                shadowElevation = 1.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Box(modifier = Modifier.padding(16.dp)) {
-                    InstallSection(
-                        theme = theme,
-                        installState = installState,
-                        hasPendingChanges = hasPendingChanges,
-                        onDownloadClick = { viewModel.downloadTheme(theme) },
-                        onInstallClick = { viewModel.installTheme(theme) },
-                        onApplyClick = { viewModel.applyTheme(theme) },
-                        onApplyPendingClick = { viewModel.applyPendingChanges(theme) },
-                        onDisableClick = { viewModel.disableTheme(theme) },
-                        onUninstallClick = { 
-                            viewModel.uninstallTheme(theme, onComplete = onBackClick)
-                        },
-                        onClearError = { viewModel.clearError(theme.id) }
-                    )
+                ExpressiveBlurSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = ThemeStoreTokens.BentoCardShape,
+                    tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Box(modifier = Modifier.padding(16.dp)) {
+                        InstallSection(
+                            theme = theme,
+                            installState = installState,
+                            hasPendingChanges = hasPendingChanges,
+                            onDownloadClick = { viewModel.downloadTheme(theme) },
+                            onInstallClick = { viewModel.installTheme(theme) },
+                            onApplyClick = { viewModel.applyTheme(theme) },
+                            onApplyPendingClick = { viewModel.applyPendingChanges(theme) },
+                            onDisableClick = { viewModel.disableTheme(theme) },
+                            onUninstallClick = {
+                                viewModel.uninstallTheme(theme, onComplete = onBackClick)
+                            },
+                            onClearError = { viewModel.clearError(theme.id) },
+                        )
+                    }
                 }
             }
-        }
-        ) { paddingValues ->
+        },
+    ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Bento Hero Preview Stage
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
+                    .clip(ThemeStoreTokens.BentoCardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(10.dp),
             ) {
-                DetailPreviewBox(theme = theme)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(ThemeStoreTokens.BentoStageShape),
+                ) {
+                    DetailPreviewBox(theme = theme, installState = installState)
+                }
             }
-            
+
+            // Metadata Bento Card
             Column(
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ThemeStoreTokens.BentoCardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(20.dp),
             ) {
-                Text(
-                    text = theme.name,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                
-                Spacer(modifier = Modifier.height(4.dp))
-                
-                Text(
-                    text = "by ${theme.author}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                Text(
-                    text = theme.description,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                
-                Spacer(modifier = Modifier.height(24.dp))
-                
-                if (theme.isUnified && theme.overlays.isNotEmpty()) {
-                    val overlay = theme.overlays.first()
-                    val packageName = overlay.packageName
-                    val isThisThemeActive = installState is ThemeInstallState.Installed
-                    val isInstalled = installState is ThemeInstallState.Installed || 
-                                      installState is ThemeInstallState.InstalledInactive
-                    
-                    val enabledComponents by viewModel.enabledComponents.collectAsStateWithLifecycle()
-                    val categoryThemes by viewModel.categoryThemesState.collectAsStateWithLifecycle()
-                    val pendingChanges by viewModel.pendingComponentChanges.collectAsStateWithLifecycle()
-                    val hasPending = pendingChanges.containsKey(theme.id)
-                    
-                    if (overlay.targets.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = theme.name,
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (theme.author.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = stringResource(R.string.components),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium
+                                text = "by ${theme.author}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (hasPending) {
-                                Text(
-                                    text = stringResource(R.string.pending_changes),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        
+                    }
+
+                    ExpressiveMorphContainer(
+                        active = installState is ThemeInstallState.Installed,
+                        inactivePreset = ExpressiveShapePreset.COOKIE_7,
+                        activePreset = ExpressiveShapePreset.PILL,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            imageVector = categoryIcon(theme),
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                if (theme.version.isNotEmpty() || theme.totalFileSize > 0) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (theme.version.isNotEmpty()) {
+                            MetadataPill(text = "v${theme.version}")
+                        }
+                        if (theme.totalFileSize > 0) {
+                            MetadataPill(text = theme.totalFileSize.formatFileSize())
+                        }
+                    }
+                }
+
+                if (theme.description.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = theme.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (theme.tags.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(theme.tags.size) { index ->
+                            TagChip(tag = theme.tags[index])
+                        }
+                    }
+                }
+            }
+
+            // Segmented 24dp/4dp Components Group
+            if (theme.isUnified && theme.overlays.isNotEmpty()) {
+                val overlay = theme.overlays.first()
+                val packageName = overlay.packageName
+                val isInstalled = installState is ThemeInstallState.Installed ||
+                    installState is ThemeInstallState.InstalledInactive
+
+                val categoryThemes by viewModel.categoryThemesState.collectAsStateWithLifecycle()
+
+                if (overlay.targets.isNotEmpty()) {
+                    val headerTitle = if (hasPendingChanges) {
+                        "${stringResource(R.string.components)} \u00b7 ${stringResource(R.string.pending_changes)}"
+                    } else {
+                        stringResource(R.string.components)
+                    }
+                    PreferenceGroup(title = headerTitle) {
                         overlay.targets.forEach { target ->
                             val isFromThisTheme = categoryThemes[target] == packageName
                             val currentThemePkg = categoryThemes[target]
-                            
                             val pendingSet = pendingChanges[theme.id]
                             val isEnabled = when {
                                 pendingSet != null -> pendingSet.contains(target)
                                 isFromThisTheme -> true
                                 else -> false
                             }
-                            
-                            ComponentSelectionItem(
-                                componentId = target,
-                                isEnabled = isEnabled,
-                                isToggleable = isInstalled,
-                                currentSource = if (!isFromThisTheme && currentThemePkg != null) {
-                                    currentThemePkg.substringAfterLast('.')
-                                } else null,
-                                onToggle = { enabled ->
-                                    if (isInstalled) {
-                                        viewModel.toggleComponent(theme, target, enabled)
-                                    }
-                                }
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
+
+                            item {
+                                ComponentSelectionItem(
+                                    componentId = target,
+                                    isEnabled = isEnabled,
+                                    isToggleable = isInstalled,
+                                    currentSource = if (!isFromThisTheme && currentThemePkg != null) {
+                                        currentThemePkg.substringAfterLast('.')
+                                    } else {
+                                        null
+                                    },
+                                    onToggle = { enabled ->
+                                        if (isInstalled) {
+                                            viewModel.toggleComponent(theme, target, enabled)
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
-                } else if (theme.overlays.isNotEmpty() && !theme.isUiStyle) {
-                    Text(
-                        text = stringResource(R.string.components),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            } else if (theme.overlays.isNotEmpty() && !theme.isUiStyle) {
+                PreferenceGroup(title = stringResource(R.string.components)) {
                     theme.overlays.forEach { overlay ->
-                        ComponentOverlayItem(overlay = overlay)
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                
-                if (theme.tags.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.tags),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(theme.tags.size) { index ->
-                            TagChip(tag = theme.tags[index])
+                        item {
+                            ComponentOverlayItem(overlay = overlay)
                         }
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
                 }
-                
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
 
 @Composable
-private fun InfoChip(
-    label: String,
-    value: String
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun MetadataPill(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
     ) {
         Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = text,
+            style = EmphasizedTabularStyle(MaterialTheme.typography.labelMediumEmphasized),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -286,89 +367,47 @@ private fun InfoChip(
 private fun TagChip(tag: String) {
     Box(
         modifier = Modifier
-            .clip(MaterialTheme.shapes.medium)
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             text = tag,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer
+            style = MaterialTheme.typography.labelMediumEmphasized,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
     }
 }
 
 @Composable
 private fun ComponentOverlayItem(overlay: ThemeOverlay) {
+    val shape = preferenceShape(LocalPreferencePosition.current)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(12.dp),
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = overlay.componentId.replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                text = getComponentDisplayName(overlay.componentId),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = overlay.targetPackage,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(
-            text = overlay.fileSize.formatFileSize(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun UnifiedComponentItem(
-    componentId: String,
-    isEnabled: Boolean,
-    isToggleable: Boolean,
-    onToggle: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+        if (overlay.fileSize > 0) {
             Text(
-                text = getComponentDisplayName(componentId),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = getComponentDescription(componentId),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        
-        if (isToggleable) {
-            Switch(
-                checked = isEnabled,
-                onCheckedChange = onToggle
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                text = overlay.fileSize.formatFileSize(),
+                style = MaterialTheme.typography.labelMedium.withTabularNums(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -406,55 +445,80 @@ private fun ComponentSelectionItem(
     isEnabled: Boolean,
     isToggleable: Boolean,
     currentSource: String? = null,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
 ) {
+    val shape = preferenceShape(LocalPreferencePosition.current)
+    val interactionSource = remember { MutableInteractionSource() }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
+            .clip(shape)
             .background(
                 if (isEnabled) {
-                    MaterialTheme.colorScheme.primaryContainer
+                    MaterialTheme.colorScheme.secondaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                }
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .then(
+                if (isToggleable) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = { onToggle(!isEnabled) },
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = getComponentDisplayName(componentId),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isEnabled) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             )
             if (currentSource != null) {
                 Text(
                     text = "Currently from: $currentSource",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = MaterialTheme.colorScheme.tertiary,
                 )
             } else {
                 Text(
                     text = getComponentDescription(componentId),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isEnabled) {
+                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
         }
-        
+
+        Spacer(modifier = Modifier.width(16.dp))
+
         if (isToggleable) {
-            Switch(
+            ExpressiveSwitch(
                 checked = isEnabled,
-                onCheckedChange = onToggle
+                onCheckedChange = onToggle,
+                interactionSource = interactionSource,
             )
         } else {
             Icon(
-                imageVector = if (isEnabled) Icons.Default.Check else Icons.Default.RadioButtonUnchecked,
+                imageVector = if (isEnabled) Icons.Rounded.Check else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(20.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(22.dp),
             )
         }
     }
@@ -471,56 +535,42 @@ private fun InstallSection(
     onApplyPendingClick: () -> Unit,
     onDisableClick: () -> Unit,
     onUninstallClick: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         if (theme.isUiStyle) {
             when (installState) {
                 is ThemeInstallState.Installed -> {
-                    Button(
-                        onClick = { },
+                    ExpressiveMorphButton(
+                        onClick = {},
                         enabled = false,
+                        selected = true,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.active))
                     }
                 }
                 is ThemeInstallState.Error -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.error_prefix, installState.message ?: ""),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = {
-                                onClearError()
-                                onApplyClick()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(stringResource(R.string.retry))
-                        }
-                    }
+                    ErrorActionSection(
+                        message = installState.message ?: "",
+                        onRetry = {
+                            onClearError()
+                            onApplyClick()
+                        },
+                    )
                 }
                 else -> {
-                    Button(
+                    ExpressiveMorphButton(
                         onClick = onApplyClick,
-                        modifier = Modifier.fillMaxWidth()
+                        selected = true,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.apply))
                     }
@@ -528,208 +578,237 @@ private fun InstallSection(
             }
             return
         }
-        
+
         when (installState) {
             is ThemeInstallState.NotInstalled -> {
-                Button(
+                ExpressiveMorphButton(
                     onClick = onDownloadClick,
-                    modifier = Modifier.fillMaxWidth()
+                    selected = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.download))
                 }
             }
 
             is ThemeInstallState.Downloaded -> {
-                Button(
+                ExpressiveMorphButton(
                     onClick = onInstallClick,
+                    selected = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    )
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.install))
                 }
             }
-            
+
             is ThemeInstallState.InstalledInactive -> {
                 val hasUpdate = theme.hasUpdate(installState.installedVersionCode)
-                
-                val hasSelection = if (theme.isUnified) {
-                    hasPendingChanges
-                } else {
-                    true 
-                }
+                val hasSelection = if (theme.isUnified) hasPendingChanges else true
 
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     if (hasUpdate) {
-                        Button(
+                        ExpressiveMorphButton(
                             onClick = onInstallClick,
-                            modifier = Modifier.fillMaxWidth()
+                            selected = true,
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Update,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Update,
-                                contentDescription = null
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(stringResource(R.string.update_to, theme.version))
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
-                    
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
+                        ExpressiveMorphButton(
                             onClick = onApplyClick,
+                            enabled = hasSelection,
+                            selected = true,
                             modifier = Modifier.weight(1f),
-                            enabled = hasSelection
                         ) {
                             Text(stringResource(R.string.apply))
                         }
 
                         OutlinedButton(
                             onClick = onUninstallClick,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            )
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
                         ) {
-                            Text(stringResource(R.string.uninstall))
+                            Text(
+                                text = stringResource(R.string.uninstall),
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                            )
                         }
                     }
                 }
             }
-            
+
             is ThemeInstallState.Installed -> {
                 val hasUpdate = theme.hasUpdate(installState.installedVersionCode)
-                
                 if (hasUpdate) {
-                    Button(
+                    ExpressiveMorphButton(
                         onClick = onInstallClick,
-                        modifier = Modifier.fillMaxWidth()
+                        selected = true,
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        contentColor = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Update,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Update,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.update_to, theme.version))
                     }
                 } else {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (hasPendingChanges) {
-                            Button(
+                            ExpressiveMorphButton(
                                 onClick = onApplyPendingClick,
-                                modifier = Modifier.fillMaxWidth()
+                                selected = true,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(stringResource(R.string.apply_changes))
                             }
                         } else {
-                            Button(
-                                onClick = { },
-                                enabled = false,
+                            ExpressiveMorphButton(
+                                onClick = {},
+                                selected = false,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                hapticOnClick = false,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(
-                                    disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(stringResource(R.string.active))
                             }
                         }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             OutlinedButton(
                                 onClick = onDisableClick,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                             ) {
-                                Text(stringResource(R.string.disable))
+                                Text(
+                                    text = stringResource(R.string.disable),
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                )
                             }
-                            
+
                             OutlinedButton(
                                 onClick = onUninstallClick,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                )
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
                             ) {
-                                Text(stringResource(R.string.uninstall))
+                                Text(
+                                    text = stringResource(R.string.uninstall),
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                )
                             }
                         }
                     }
                 }
             }
-            
+
             is ThemeInstallState.Downloading -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(R.string.downloading, installState.currentOverlay),
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMediumEmphasized,
                         )
-                        Text(
-                            text = "${(installState.progress * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "${(installState.progress * 100).toInt()}%",
+                                style = EmphasizedTabularStyle(MaterialTheme.typography.labelMediumEmphasized),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val motionScheme = MaterialTheme.motionScheme
-                    val animatedProgress by animateFloatAsState(
-                        targetValue = installState.progress,
-                        animationSpec = motionScheme.defaultEffectsSpec(),
-                        label = "download_progress"
-                    )
-                    LinearWavyProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth()
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExpressiveWavyLinearProgress(
+                        progress = installState.progress,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
-            
+
             is ThemeInstallState.Installing -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LoadingIndicator(
-                        modifier = Modifier.size(24.dp)
+                    ExpressiveMorphLoadingIndicator(
+                        size = 36.dp,
+                        contained = true,
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = stringResource(R.string.installing),
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyLargeEmphasized,
                     )
                 }
             }
@@ -737,74 +816,85 @@ private fun InstallSection(
             is ThemeInstallState.PartiallyInstalled -> {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = stringResource(R.string.components_installed, installState.installedOverlays.size, installState.totalOverlays),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = stringResource(
+                            R.string.components_installed,
+                            installState.installedOverlays.size,
+                            installState.totalOverlays,
+                        ),
+                        style = MaterialTheme.typography.bodySmall.withTabularNums(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(
+                    ExpressiveMorphButton(
                         onClick = onInstallClick,
-                        modifier = Modifier.fillMaxWidth()
+                        selected = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.resume_installation))
                     }
                 }
             }
-            
+
             is ThemeInstallState.Error -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = stringResource(R.string.error_prefix, installState.message ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            onClearError()
-                            onInstallClick()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.retry))
-                    }
-                }
+                ErrorActionSection(
+                    message = installState.message,
+                    onRetry = {
+                        onClearError()
+                        onDownloadClick()
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DetailPreviewBox(theme: Theme) {
+private fun ErrorActionSection(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.error_prefix, message),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ExpressiveMorphButton(
+            onClick = onRetry,
+            selected = true,
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        ) {
+            Text(stringResource(R.string.retry))
+        }
+    }
+}
+
+@Composable
+private fun DetailPreviewBox(
+    theme: Theme,
+    installState: ThemeInstallState,
+) {
     val packageName = theme.overlays.firstOrNull()?.packageName ?: ""
     val category = theme.category.ifEmpty { theme.overlays.firstOrNull()?.componentId ?: "" }
     val context = LocalContext.current
-    val previewMap = remember {
-        val map = mutableMapOf<String, String>()
-        try {
-            val entries = context.resources.getStringArray(R.array.overlay_preview_map)
-            for (entry in entries) {
-                val parts = entry.split("|", limit = 2)
-                if (parts.size == 2) map[parts[0]] = parts[1]
-            }
-        } catch (_: Exception) {}
-        map
-    }
-
-    val prefix = previewMap[packageName] ?: ""
-    val resIds = if (prefix.isNotEmpty()) {
-        (1..4).mapNotNull { i ->
-            val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
-            if (id != 0) id else null
-        }
-    } else emptyList()
+    val resIds = remember(packageName) { previewResIdsFor(context, packageName) }
+    val isInstalled = installState is ThemeInstallState.Installed ||
+        installState is ThemeInstallState.InstalledInactive
 
     val isChargingAnim = packageName.contains("charging_animation") || category.contains("charging_animation")
     val bgModifier = if (isChargingAnim) {
@@ -813,27 +903,30 @@ private fun DetailPreviewBox(theme: Theme) {
         Modifier.background(
             brush = Brush.linearGradient(
                 colors = listOf(
+                    MaterialTheme.colorScheme.surfaceContainer,
                     MaterialTheme.colorScheme.surfaceContainerHigh,
-                    MaterialTheme.colorScheme.surfaceBright
-                )
-            )
+                ),
+            ),
         )
     }
+
     Box(
-        modifier = Modifier.fillMaxSize().then(bgModifier),
-        contentAlignment = Alignment.Center
+        modifier = Modifier
+            .fillMaxSize()
+            .then(bgModifier),
+        contentAlignment = Alignment.Center,
     ) {
         when {
             isChargingAnim -> {
                 ChargingAnimationBannerPreview(
                     packageName = packageName,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             packageName.contains("battery") || category.contains("battery") -> {
                 BatteryStylePreview(
                     packageName = packageName,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             packageName.contains("back_gesture") || category.contains("back_gesture") -> {
@@ -842,7 +935,7 @@ private fun DetailPreviewBox(theme: Theme) {
             resIds.isNotEmpty() -> {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     resIds.forEach { resId ->
                         val drawable = remember(resId) {
@@ -855,21 +948,47 @@ private fun DetailPreviewBox(theme: Theme) {
                                 },
                                 contentDescription = null,
                                 modifier = Modifier.size(48.dp),
-                                colorFilter = ColorFilter.tint(
-                                    MaterialTheme.colorScheme.onSurface
-                                )
+                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
                             )
                         }
                     }
                 }
             }
-            else -> {
-                Icon(
-                    imageVector = Icons.Default.Palette,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+            theme.previewImages.isNotEmpty() -> {
+                val pagerState = rememberPagerState(pageCount = { theme.previewImages.size })
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    AsyncNetworkImage(
+                        url = theme.previewImages[page],
+                        contentDescription = theme.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            isInstalled && packageName.isNotEmpty() -> {
+                ThemePackagePreview(
+                    packageName = packageName,
+                    modifier = Modifier.fillMaxSize(),
                 )
+            }
+            else -> {
+                ExpressiveMorphContainer(
+                    active = false,
+                    inactivePreset = ExpressiveShapePreset.COOKIE_9,
+                    activePreset = ExpressiveShapePreset.SOFT_BURST,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(72.dp),
+                ) {
+                    Icon(
+                        imageVector = categoryIcon(theme),
+                        contentDescription = null,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
             }
         }
     }
