@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -12,7 +12,7 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
-*/
+ */
 
 package com.android.axion.axthemestore.data.model
 
@@ -24,6 +24,12 @@ data class ThemesResponse(
     val themes: List<Theme> = emptyList(),
     val categories: List<ThemeCategory> = emptyList(),
     val components: List<ThemeComponent> = emptyList()
+)
+
+data class CatalogFetchResult(
+    val response: ThemesResponse,
+    val isFromCache: Boolean = false,
+    val isOffline: Boolean = false,
 )
 
 data class Theme(
@@ -44,10 +50,10 @@ data class Theme(
 ) {
     val totalFileSize: Long
         get() = overlays.sumOf { it.fileSize }
-    
+
     val isUiStyle: Boolean
         get() = category == "ui_style"
-    
+
     val uiStyleId: String?
         get() = when {
             id == "ui_style_axion" -> "axion"
@@ -55,7 +61,7 @@ data class Theme(
             id == "ui_style_minimal" -> "minimal"
             else -> null
         }
-    
+
     val isLocal: Boolean
         get() = category == "local" || id.startsWith("local_")
 }
@@ -67,6 +73,7 @@ data class ThemeOverlay(
     val targets: List<String> = emptyList(),
     val downloadUrl: String = "",
     val fileSize: Long = 0,
+    val sha256: String? = null,
     val enabled: Boolean = true
 )
 
@@ -140,4 +147,3 @@ data class IconPack(
     val label: String,
     val icon: Drawable? = null
 )
-

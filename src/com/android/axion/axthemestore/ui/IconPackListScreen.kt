@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,9 +71,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
@@ -142,7 +145,7 @@ fun IconPackListScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
+            item(key = "themed_icon_style_section") {
                 ThemedIconStyleSection(
                     enabled = uiState.themedIconsEnabled,
                     currentStyle = uiState.themedIconStyle,
@@ -152,7 +155,11 @@ fun IconPackListScreen(
             }
 
             items(uiState.iconPacks, key = { it.packageName }) { pack ->
-                val isSelected = pack.packageName == (uiState.currentIconPack ?: "")
+                val isSelected = if (pack.packageName.isEmpty()) {
+                    uiState.currentIconPack.isNullOrEmpty() && !uiState.themedIconsEnabled
+                } else {
+                    pack.packageName == uiState.currentIconPack
+                }
                 IconPackDetailCard(
                     packageName = pack.packageName,
                     label = pack.label,
@@ -172,6 +179,7 @@ private fun ThemedIconStyleSection(
     onStyleChange: (String) -> Unit,
 ) {
     val reducedMotion = rememberExpressiveReducedMotion()
+    val isLargeFont = LocalConfiguration.current.fontScale >= 1.5f
     val styleOptions = listOf(
         ExpressiveSegmentOption(
             value = ThemeEngineProxy.Companion.ThemedIconStyle.AXION,
@@ -198,7 +206,7 @@ private fun ThemedIconStyleSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(ThemeStoreTokens.BentoCardShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(20.dp),
             ) {
                 Text(
@@ -221,12 +229,55 @@ private fun ThemedIconStyleSection(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                ExpressiveSegmentedButtonRow(
-                    options = styleOptions,
-                    selectedValue = currentStyle,
-                    onValueSelected = onStyleChange,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (isLargeFont) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        styleOptions.forEach { option ->
+                            val selected = option.value == currentStyle
+                            ExpressiveMorphButton(
+                                onClick = { onStyleChange(option.value) },
+                                selected = selected,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp),
+                                containerColor = if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                },
+                                contentColor = if (selected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                leadingIcon = option.icon?.let { iconVec ->
+                                    {
+                                        Icon(
+                                            imageVector = iconVec,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    ExpressiveSegmentedButtonRow(
+                        options = styleOptions,
+                        selectedValue = currentStyle,
+                        onValueSelected = onStyleChange,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
 
@@ -414,11 +465,13 @@ private fun IconPackDetailCard(
     isSelected: Boolean,
     onApplyClick: () -> Unit,
 ) {
+    val isLargeFont = LocalConfiguration.current.fontScale >= 1.5f
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = ThemeStoreTokens.BentoCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
@@ -441,7 +494,7 @@ private fun IconPackDetailCard(
                     containerColor = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
                     },
                     contentColor = if (isSelected) {
                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -461,35 +514,37 @@ private fun IconPackDetailCard(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            val labelColumn: @Composable (Modifier) -> Unit = { colModifier ->
+                Column(modifier = colModifier) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.titleLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = packageName.ifEmpty { stringResource(R.string.default_system_icon_pack) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
 
+            val actionControl: @Composable (Modifier) -> Unit = { actionModifier ->
                 if (isSelected) {
                     Row(
-                        modifier = Modifier
+                        modifier = actionModifier
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.secondaryContainer)
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                             .semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
@@ -502,17 +557,47 @@ private fun IconPackDetailCard(
                             text = stringResource(R.string.active),
                             style = MaterialTheme.typography.labelLargeEmphasized,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 } else {
                     ExpressiveMorphButton(
                         onClick = onApplyClick,
+                        modifier = actionModifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                         selected = true,
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ) {
-                        Text(text = stringResource(R.string.apply))
+                        Text(
+                            text = stringResource(R.string.apply),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
+                }
+            }
+
+            if (isLargeFont) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    labelColumn(Modifier.fillMaxWidth())
+                    actionControl(Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    labelColumn(Modifier.weight(1f))
+                    actionControl(Modifier)
                 }
             }
         }

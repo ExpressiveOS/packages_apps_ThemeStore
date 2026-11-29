@@ -8,26 +8,8 @@
     <string name="no_theme_packages_desc">Cài đặt gói chủ đề để tùy chỉnh biểu tượng hệ thống và giao diện</string>
     <string name="theme_applied">Đã áp dụng</string>
     <string name="theme_not_applied">Chưa áp dụng</string>
-    <string name="create_theme">Tạo chủ đề</string>
-    <string name="theme_creator_title">Trình tạo chủ đề</string>
-    <string name="theme_name">Tên chủ đề</string>
-    <string name="theme_name_hint">Đặt tên cho chủ đề của bạn để dễ nhận biết sau này</string>
     <string name="section_wifi_icons">Biểu tượng Wi-Fi</string>
     <string name="section_signal_icons">Biểu tượng sóng di động</string>
-    <string name="wifi_icons_desc">Thay thế 5 chỉ báo cường độ tín hiệu Wi-Fi hiển thị trên thanh trạng thái</string>
-    <string name="signal_icons_desc">Thay thế 5 chỉ báo cường độ sóng di động hiển thị trên thanh trạng thái</string>
-    <string name="current_icons_label">HIỆN TẠI</string>
-    <string name="your_icons_label">BIỂU TƯỢNG THAY THẾ CỦA BẠN</string>
-    <string name="import_drawable">Nhập</string>
-    <string name="save_and_apply">Lưu &amp; Áp dụng</string>
-    <string name="save_and_apply_count">Lưu &amp; Áp dụng (%d biểu tượng)</string>
-    <string name="creator_guide_title">Cách tạo chủ đề biểu tượng hệ thống</string>
-    <string name="creator_guide_body">Thay thế biểu tượng thanh trạng thái hệ thống bằng biểu tượng của riêng bạn. Nhập ảnh PNG hoặc vector (khuyến nghị 24\u00d724dp, nền trong suốt, tiền cảnh màu trắng). Hệ thống sẽ pha màu chúng để phù hợp với chủ đề của bạn. Bạn không cần thay thế tất cả các biểu tượng — chỉ những biểu tượng bạn nhập mới được ghi đè.</string>
-    <string name="advanced_overrides">Nâng cao: Ghi đè bất kỳ drawable nào</string>
-    <string name="advanced_overrides_desc">Tìm kiếm và thay thế bất kỳ tài nguyên drawable hệ thống nào theo tên</string>
-    <string name="search_resource_name">Tên tài nguyên</string>
-    <string name="search_resource_hint">ví dụ: ic_bluetooth, stat_sys_data, ic_qs_</string>
-    <string name="search_results_count">Tìm thấy %d tài nguyên</string>
 
     <string name="featured">Nổi bật</string>
     <string name="installed">Đã cài đặt</string>

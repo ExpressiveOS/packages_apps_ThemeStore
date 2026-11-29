@@ -24,11 +24,10 @@ import android.content.om.OverlayManager
 import android.content.pm.PackageManager
 import android.content.res.ThemeEngine
 import android.net.Uri
-import android.os.Handler
-import android.os.HandlerThread
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 
 class ThemeEngineProxy(private val context: Context) {
@@ -36,10 +35,7 @@ class ThemeEngineProxy(private val context: Context) {
     companion object {
         private const val TAG = "ThemeEngineProxy"
 
-        private val workerThread: HandlerThread by lazy {
-            HandlerThread("ThemeEngineProxy-worker").apply { start() }
-        }
-        private val workerHandler: Handler by lazy { Handler(workerThread.looper) }
+        private val transactionLock = Any()
 
         const val SETTINGS_THEME_ENGINE_DATA = "theme_engine_data"
         private const val OVERLAY_CATEGORY_PREFIX = "android.theme.customization."
@@ -50,10 +46,31 @@ class ThemeEngineProxy(private val context: Context) {
         private const val LAUNCHER_SET_ICON_THEMED_PATH = "set_icon_themed"
         private const val LAUNCHER_COL_BOOLEAN_VALUE = "boolean_value"
 
+        private val KNOWN_CONFIG_KEYS = setOf(
+            "version",
+            "systemThemeIcons",
+            "systemThemeIconTargets",
+            "categoryThemes",
+            "themes",
+            "perAppIconPacks",
+        )
+
         private val CATEGORY_ALIASES = mapOf(
             "back_gesture" to "android.theme.customization.back_gesture",
             "charging_animation" to "android.theme.customization.charging_animation",
             "battery_style" to "android.theme.customization.battery_style",
+        )
+
+        private val SIGNAL_KEYS = setOf(
+            "android.theme.customization.signal_icon",
+            "signal",
+            "statusbar_signal",
+        )
+
+        private val WIFI_KEYS = setOf(
+            "android.theme.customization.wifi_icon",
+            "wifi",
+            "statusbar_wifi",
         )
 
         private val SYNCED_OVERLAY_CATEGORIES = setOf(
@@ -62,6 +79,8 @@ class ThemeEngineProxy(private val context: Context) {
             "android.theme.customization.back_gesture",
             "android.theme.customization.charging_animation",
             "android.theme.customization.battery_style",
+            "android.theme.customization.signal_icon",
+            "android.theme.customization.wifi_icon",
         )
 
         object Category {
@@ -69,8 +88,16 @@ class ThemeEngineProxy(private val context: Context) {
             const val STATUSBAR_SIGNAL = "statusbar_signal"
             const val ANDROID = "android"
             const val SYSTEMUI = "systemui"
+            const val UI_QS = "ui_qs"
             const val UI_VOLUME = "ui_volume"
+            const val UI_STYLE = "ui_style"
             const val ICON_PACK = "icon_pack"
+        }
+
+        object UiStyle {
+            const val AXION = "axion"
+            const val MATERIAL3_EXPRESSIVE = "material3_expressive"
+            const val MINIMAL = "minimal"
         }
 
         object ThemedIconStyle {
@@ -84,10 +111,14 @@ class ThemeEngineProxy(private val context: Context) {
 
     fun getThemeConfig(): ThemeEngineConfig {
         return try {
-            val json = Settings.Secure.getString(context.contentResolver, SETTINGS_THEME_ENGINE_DATA)
+            val json = Settings.Secure.getStringForUser(
+                context.contentResolver,
+                SETTINGS_THEME_ENGINE_DATA,
+                UserHandle.myUserId()
+            )
             if (json.isNullOrBlank()) ThemeEngineConfig() else parseConfig(json)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse theme config", e)
+            Log.e(TAG, "Failed to read theme config", e)
             ThemeEngineConfig()
         }
     }
@@ -95,9 +126,18 @@ class ThemeEngineProxy(private val context: Context) {
     private fun saveThemeConfig(config: ThemeEngineConfig): Boolean {
         return try {
             val json = serializeConfig(config)
-            Settings.Secure.putString(context.contentResolver, SETTINGS_THEME_ENGINE_DATA, json)
-            Log.d(TAG, "Saved theme config: $json")
-            true
+            val updated = Settings.Secure.putStringForUser(
+                context.contentResolver,
+                SETTINGS_THEME_ENGINE_DATA,
+                json,
+                UserHandle.myUserId()
+            )
+            if (updated) {
+                Log.d(TAG, "Saved theme config: $json")
+            } else {
+                Log.e(TAG, "Settings.Secure.putStringForUser returned false for $SETTINGS_THEME_ENGINE_DATA")
+            }
+            updated
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save theme config", e)
             false
@@ -137,7 +177,33 @@ class ThemeEngineProxy(private val context: Context) {
                 themesMap[key] = ThemeCategoryConfig(enabled, pkgName, styleId)
             }
 
-            ThemeEngineConfig(version, themesMap, iconTheme, iconThemeTargets, categoryThemes)
+            val perAppIconPacks = mutableMapOf<String, String>()
+            val perAppObj = json.optJSONObject("perAppIconPacks")
+            perAppObj?.keys()?.forEach { appPkg ->
+                val packPkg = perAppObj.optString(appPkg)
+                if (packPkg.isNotBlank()) {
+                    perAppIconPacks[appPkg] = packPkg
+                }
+            }
+
+            val unknownFields = mutableMapOf<String, Any>()
+            json.keys().forEach { key ->
+                if (key !in KNOWN_CONFIG_KEYS && !json.isNull(key)) {
+                    json.opt(key)?.let { value ->
+                        unknownFields[key] = value
+                    }
+                }
+            }
+
+            ThemeEngineConfig(
+                version = version,
+                themes = themesMap,
+                iconTheme = iconTheme,
+                iconThemeTargets = iconThemeTargets,
+                categoryThemes = categoryThemes,
+                perAppIconPacks = perAppIconPacks,
+                unknownFields = unknownFields,
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing config JSON", e)
             ThemeEngineConfig()
@@ -146,9 +212,14 @@ class ThemeEngineProxy(private val context: Context) {
 
     private fun serializeConfig(config: ThemeEngineConfig): String {
         val json = JSONObject()
+        config.unknownFields.forEach { (key, value) ->
+            json.put(key, value)
+        }
+
         json.put("version", config.version)
         json.put("systemThemeIcons", config.iconTheme)
-        val targetsArr = org.json.JSONArray()
+
+        val targetsArr = JSONArray()
         config.iconThemeTargets.forEach { targetsArr.put(it) }
         json.put("systemThemeIconTargets", targetsArr)
 
@@ -166,166 +237,407 @@ class ThemeEngineProxy(private val context: Context) {
         }
         json.put("themes", themesObj)
 
+        val perAppObj = JSONObject()
+        config.perAppIconPacks.forEach { (appPkg, packPkg) ->
+            perAppObj.put(appPkg, packPkg)
+        }
+        json.put("perAppIconPacks", perAppObj)
+
         return json.toString()
     }
 
-    fun setIconPack(packageName: String): Boolean {
+    fun setUiStyle(styleId: String): Boolean = synchronized(transactionLock) {
+        val config = getThemeConfig()
+        val updatedThemes = config.themes.toMutableMap().apply {
+            put(Category.UI_STYLE, ThemeCategoryConfig(enabled = true, packageName = null, styleId = styleId))
+            put(Category.UI_QS, ThemeCategoryConfig(enabled = true, packageName = null, styleId = styleId))
+        }
+        val saved = saveThemeConfig(config.copy(themes = updatedThemes))
+        if (saved) notifyThemeChanged()
+        saved
+    }
+
+    fun getUiStyle(): String {
+        val themes = getThemeConfig().themes
+        return themes[Category.UI_QS]?.styleId
+            ?: themes[Category.UI_STYLE]?.styleId
+            ?: UiStyle.AXION
+    }
+
+    fun setIconPack(packageName: String): Boolean = synchronized(transactionLock) {
+        if (packageName.isBlank()) {
+            return clearIconPack()
+        }
         val config = getThemeConfig()
         val updatedThemes = config.themes.toMutableMap().apply {
             put(Category.ICON_PACK, ThemeCategoryConfig(enabled = true, packageName = packageName))
         }
-        return saveThemeConfig(config.copy(themes = updatedThemes))
+        saveThemeConfig(config.copy(themes = updatedThemes))
     }
 
     fun getIconPack(): String? {
         val entry = getThemeConfig().themes[Category.ICON_PACK]
-        return if (entry?.enabled == true) entry.packageName else null
+        return if (entry?.enabled == true && !entry.packageName.isNullOrBlank()) entry.packageName else null
     }
 
-    fun clearIconPack(): Boolean {
+    fun clearIconPack(): Boolean = synchronized(transactionLock) {
         val config = getThemeConfig()
         val updatedThemes = config.themes.toMutableMap().apply {
-            put(Category.ICON_PACK, ThemeCategoryConfig(enabled = false))
+            put(Category.ICON_PACK, ThemeCategoryConfig(enabled = false, packageName = null))
         }
-        return saveThemeConfig(config.copy(themes = updatedThemes))
+        saveThemeConfig(config.copy(themes = updatedThemes))
     }
 
     fun getEnabledThemes(): Map<String, String> {
         return getThemeConfig().themes
-            .filter { it.value.enabled && it.value.packageName != null }
+            .filter { it.value.enabled && !it.value.packageName.isNullOrBlank() }
             .mapValues { it.value.packageName!! }
     }
 
-    fun disableThemeOverlays(categories: List<String>): Boolean {
+    fun disableThemeOverlays(categories: List<String>): Boolean =
+        clearThemeOverlays(categories = categories, packages = emptySet())
+
+    fun clearThemeOverlays(
+        categories: List<String>,
+        packages: Set<String> = emptySet(),
+    ): Boolean = synchronized(transactionLock) {
         val config = getThemeConfig()
         val updatedThemes = config.themes.toMutableMap().apply {
-            categories.forEach { put(it, ThemeCategoryConfig(enabled = false)) }
+            categories.forEach { put(it, ThemeCategoryConfig(enabled = false, packageName = null)) }
         }
-        return saveThemeConfig(config.copy(themes = updatedThemes))
+        val normalizedCats = categories.flatMap { pairedKeysFor(normalizeOverlayCategory(it)) }.toSet()
+        val removedPackages = mutableSetOf<String>()
+        val newCategoryThemes = config.categoryThemes.filter { (key, pkg) ->
+            val remove = key in normalizedCats || pkg in packages
+            if (remove) removedPackages.add(pkg)
+            !remove
+        }
+        val packagesToDisable = (removedPackages + packages)
+            .filter { it !in newCategoryThemes.values }
+            .toSet()
+        val updated = buildUpdatedCategoryConfig(
+            config = config.copy(themes = updatedThemes),
+            newCategoryThemes = newCategoryThemes,
+        )
+        executeOverlayAndPersist(
+            updated = updated,
+            enablePackages = emptyList(),
+            disablePackages = packagesToDisable,
+        )
     }
 
-    fun setIconThemeWithTargets(packageName: String, targets: List<String>): Boolean {
-        val config = getThemeConfig()
-        val newCategoryThemes = config.categoryThemes.toMutableMap().apply {
-            targets.forEach { put(it, packageName) }
+    fun setIconThemeWithTargets(packageName: String, targets: List<String>): Boolean =
+        synchronized(transactionLock) {
+            val config = getThemeConfig()
+            val normalizedTargets = targets.map(::normalizeOverlayCategory).distinct()
+            val newCategoryThemes = config.categoryThemes.toMutableMap().apply {
+                normalizedTargets.forEach { put(it, packageName) }
+            }
+            val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
+            val saved = saveThemeConfig(updated)
+            if (saved) syncOverlayPackagesSettings(updated.categoryThemes)
+            saved
         }
-        val saved = saveThemeConfig(config.copy(
-            iconTheme = packageName,
-            iconThemeTargets = targets,
-            categoryThemes = newCategoryThemes
-        ))
-        if (saved) syncOverlayPackagesSettings(newCategoryThemes)
-        return saved
+
+    fun applySystemOverlayPack(
+        category: String,
+        targetKey: String,
+        packageName: String,
+    ): Boolean = synchronized(transactionLock) {
+        val overlayCategory = normalizeOverlayCategory(category)
+        val config = getThemeConfig()
+        val pairedKeys = pairedKeysFor(overlayCategory) + pairedKeysFor(targetKey)
+        val oldPackages = pairedKeys
+            .mapNotNull { config.categoryThemes[it] }
+            .filter { it != packageName }
+            .toSet()
+        val newCategoryThemes = config.categoryThemes.toMutableMap().apply {
+            // Clear only conflicting keys belonging to this specific system overlay family (signal OR wifi),
+            // leaving every other category untouched.
+            pairedKeys.forEach { remove(it) }
+            put(overlayCategory, packageName)
+            put(targetKey, packageName)
+        }
+        val packagesToDisable = oldPackages.filter { it !in newCategoryThemes.values }.toSet()
+        val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
+        executeOverlayAndPersist(
+            updated = updated,
+            enablePackages = listOf(packageName),
+            disablePackages = packagesToDisable,
+        )
+    }
+
+    fun disableSystemOverlayPack(
+        category: String,
+        targetKey: String? = null,
+    ): Boolean = synchronized(transactionLock) {
+        val overlayCategory = normalizeOverlayCategory(category)
+        val keysToRemove = buildSet {
+            addAll(pairedKeysFor(overlayCategory))
+            if (!targetKey.isNullOrBlank()) {
+                addAll(pairedKeysFor(targetKey))
+            }
+        }
+        val config = getThemeConfig()
+        val removedPackages = keysToRemove.mapNotNull { config.categoryThemes[it] }.toSet()
+        val newCategoryThemes = config.categoryThemes - keysToRemove
+        val packagesToDisable = removedPackages.filter { it !in newCategoryThemes.values }.toSet()
+        val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
+        executeOverlayAndPersist(
+            updated = updated,
+            enablePackages = emptyList(),
+            disablePackages = packagesToDisable,
+        )
     }
 
     fun getIconTheme(): String? = getThemeConfig().iconTheme
 
     fun getIconThemeTargets(): List<String> = getThemeConfig().iconThemeTargets
 
-    fun clearIconTheme(): Boolean {
+    fun clearIconTheme(): Boolean = synchronized(transactionLock) {
         val config = getThemeConfig()
-        return saveThemeConfig(config.copy(iconTheme = null, iconThemeTargets = emptyList()))
+        saveThemeConfig(config.copy(iconTheme = null, iconThemeTargets = emptyList()))
     }
 
-    fun setCategoryTheme(category: String, packageName: String): Boolean {
-        val overlayCategory = normalizeOverlayCategory(category)
+    fun setCategoryTheme(category: String, packageName: String): Boolean =
+        applyCategoryThemes(mapOf(category to packageName))
+
+    fun applyCategoryThemes(entries: Map<String, String>): Boolean = synchronized(transactionLock) {
+        if (entries.isEmpty()) return true
         val config = getThemeConfig()
-        val oldPackage = config.categoryThemes[overlayCategory]
-        val updated = buildUpdatedCategoryConfig(config, config.categoryThemes + (overlayCategory to packageName))
-        val saved = saveThemeConfig(updated)
-        if (saved) {
-            syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post {
-                applyOverlays(packageName, setOfNotNull(oldPackage?.takeIf { it != packageName }))
+        val normalizedEntries = entries.mapKeys { normalizeOverlayCategory(it.key) }
+        val newCategoryThemes = config.categoryThemes.toMutableMap()
+        val oldPackages = mutableSetOf<String>()
+
+        normalizedEntries.forEach { (overlayCategory, packageName) ->
+            val paired = pairedKeysFor(overlayCategory)
+            paired.forEach { key ->
+                config.categoryThemes[key]?.let { prevPkg ->
+                    if (prevPkg != packageName) oldPackages.add(prevPkg)
+                }
+                if (key != overlayCategory) {
+                    newCategoryThemes.remove(key)
+                }
             }
+            newCategoryThemes[overlayCategory] = packageName
         }
-        return saved
-    }
 
-    fun clearCategoryTheme(category: String): Boolean {
-        val overlayCategory = normalizeOverlayCategory(category)
-        val config = getThemeConfig()
-        val oldPackage = config.categoryThemes[overlayCategory]
-        val updated = buildUpdatedCategoryConfig(config, config.categoryThemes - overlayCategory)
-        val saved = saveThemeConfig(updated)
-        if (saved) {
-            syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post {
-                applyOverlays(null, setOfNotNull(oldPackage))
-            }
-        }
-        return saved
-    }
-
-    fun applyThemeComponents(packageName: String, categories: List<String>): Boolean {
-        val overlayCategories = categories.map(::normalizeOverlayCategory)
-        val config = getThemeConfig()
-        val newCategoryThemes = config.categoryThemes.toMutableMap().apply {
-            entries.removeAll { it.value == packageName && it.key !in overlayCategories }
-            overlayCategories.forEach { put(it, packageName) }
-        }
-        val oldPackages = overlayCategories
-            .mapNotNull { config.categoryThemes[it] }
-            .filter { it != packageName }
+        val enablePackages = normalizedEntries.values.distinct()
+        val packagesToDisable = oldPackages
+            .filter { it !in enablePackages && it !in newCategoryThemes.values }
             .toSet()
         val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
-        val saved = saveThemeConfig(updated)
-        if (saved) {
-            syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post { applyOverlays(packageName, oldPackages) }
-        }
-        return saved
+        executeOverlayAndPersist(
+            updated = updated,
+            enablePackages = enablePackages,
+            disablePackages = packagesToDisable,
+        )
     }
 
-    fun clearCategoryThemesForPackage(packageName: String): Boolean {
+    fun clearCategoryTheme(category: String): Boolean = synchronized(transactionLock) {
+        val overlayCategory = normalizeOverlayCategory(category)
+        val keysToRemove = pairedKeysFor(overlayCategory)
         val config = getThemeConfig()
-        val updated = buildUpdatedCategoryConfig(config, config.categoryThemes.filterValues { it != packageName })
-        val saved = saveThemeConfig(updated)
-        if (saved) {
-            syncOverlayPackagesSettings(updated.categoryThemes)
-            workerHandler.post {
-                applyOverlays(null, setOf(packageName))
-            }
-        }
-        return saved
+        val removedPackages = keysToRemove.mapNotNull { config.categoryThemes[it] }.toSet()
+        val newCategoryThemes = config.categoryThemes - keysToRemove
+        val packagesToDisable = removedPackages.filter { it !in newCategoryThemes.values }.toSet()
+        val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
+        executeOverlayAndPersist(
+            updated = updated,
+            enablePackages = emptyList(),
+            disablePackages = packagesToDisable,
+        )
     }
 
-    fun getCategoryTheme(category: String): String? =
-        getThemeConfig().categoryThemes[normalizeOverlayCategory(category)]
+    fun applyThemeComponents(packageName: String, categories: List<String>): Boolean =
+        synchronized(transactionLock) {
+            val overlayCategories = categories.map(::normalizeOverlayCategory)
+            val config = getThemeConfig()
+            val oldPackages = mutableSetOf<String>()
+            val newCategoryThemes = config.categoryThemes.toMutableMap().apply {
+                entries.removeAll { it.value == packageName && it.key !in overlayCategories }
+                overlayCategories.forEach { cat ->
+                    val paired = pairedKeysFor(cat)
+                    paired.forEach { key ->
+                        config.categoryThemes[key]?.let { prevPkg ->
+                            if (prevPkg != packageName) oldPackages.add(prevPkg)
+                        }
+                        if (key != cat) remove(key)
+                    }
+                    put(cat, packageName)
+                }
+            }
+            val enablePackages = if (overlayCategories.isNotEmpty()) listOf(packageName) else emptyList()
+            val disableSet = buildSet {
+                addAll(oldPackages.filter { it !in newCategoryThemes.values })
+                if (overlayCategories.isEmpty() && packageName !in newCategoryThemes.values) {
+                    add(packageName)
+                }
+            }
+            val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
+            executeOverlayAndPersist(
+                updated = updated,
+                enablePackages = enablePackages,
+                disablePackages = disableSet,
+            )
+        }
+
+    fun clearCategoryThemesForPackage(packageName: String): Boolean = synchronized(transactionLock) {
+        val config = getThemeConfig()
+        val newCategoryThemes = config.categoryThemes.filterValues { it != packageName }
+        val updated = buildUpdatedCategoryConfig(config, newCategoryThemes)
+        executeOverlayAndPersist(
+            updated = updated,
+            enablePackages = emptyList(),
+            disablePackages = setOf(packageName),
+        )
+    }
+
+    fun getCategoryTheme(category: String): String? {
+        val map = getThemeConfig().categoryThemes
+        val normalized = normalizeOverlayCategory(category)
+        return map[normalized] ?: pairedKeysFor(normalized).firstNotNullOfOrNull { map[it] }
+    }
 
     fun getCategoryThemes(): Map<String, String> = getThemeConfig().categoryThemes.withAliases()
 
-    private fun buildUpdatedCategoryConfig(config: ThemeEngineConfig, newCategoryThemes: Map<String, String>): ThemeEngineConfig {
+    private fun pairedKeysFor(category: String): Set<String> = when (category) {
+        in SIGNAL_KEYS -> SIGNAL_KEYS
+        in WIFI_KEYS -> WIFI_KEYS
+        else -> setOf(category)
+    }
+
+    private fun buildUpdatedCategoryConfig(
+        config: ThemeEngineConfig,
+        newCategoryThemes: Map<String, String>,
+    ): ThemeEngineConfig {
         val uniquePackages = newCategoryThemes.values.toSet()
         return config.copy(
             iconTheme = if (uniquePackages.size == 1) uniquePackages.first() else null,
             iconThemeTargets = newCategoryThemes.keys.toList(),
-            categoryThemes = newCategoryThemes
+            categoryThemes = newCategoryThemes,
         )
     }
 
-    private fun applyOverlays(packageName: String?, oldPackages: Set<String>) {
-        try {
-            val om = context.getSystemService(OverlayManager::class.java) ?: return
-            for (oldPkg in oldPackages) {
-                try {
-                    om.setEnabled(oldPkg, false, UserHandle.SYSTEM)
-                    Log.d(TAG, "disabled overlay: $oldPkg")
+    private fun executeOverlayAndPersist(
+        updated: ThemeEngineConfig,
+        enablePackages: List<String>,
+        disablePackages: Set<String>,
+    ): Boolean {
+        val om = context.getSystemService(OverlayManager::class.java)
+        val userHandle = UserHandle.of(UserHandle.myUserId())
+        val disabledPreviouslyEnabled = LinkedHashSet<String>()
+        val newlyEnabled = mutableListOf<String>()
+
+        if (enablePackages.isNotEmpty() || disablePackages.isNotEmpty()) {
+            if (om == null) {
+                Log.e(TAG, "OverlayManager service unavailable")
+                return false
+            }
+
+            // 1. Disable outgoing RRO overlays sequentially for the active user.
+            for (oldPkg in disablePackages) {
+                if (oldPkg in enablePackages) continue
+                val info = try {
+                    om.getOverlayInfo(oldPkg, userHandle)
                 } catch (e: Exception) {
-                    Log.w(TAG, "Failed to disable overlay: $oldPkg", e)
+                    Log.w(TAG, "Failed to inspect overlay info for $oldPkg", e)
+                    null
+                }
+                if (info != null && info.isEnabled) {
+                    try {
+                        om.setEnabled(oldPkg, false, userHandle)
+                        disabledPreviouslyEnabled.add(oldPkg)
+                        Log.d(TAG, "Disabled overlay: $oldPkg (user ${userHandle.identifier})")
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to disable overlay $oldPkg; rolling back", e)
+                        rollbackOverlays(om, newlyEnabled, disabledPreviouslyEnabled, userHandle)
+                        return false
+                    }
                 }
             }
-            packageName ?: return
-            workerHandler.postDelayed({
-                try {
-                    om.setEnabledExclusiveInCategory(packageName, UserHandle.SYSTEM)
-                    Log.d(TAG, "enabled overlay: $packageName")
+
+            // 2. Enable incoming RRO overlays sequentially for the active user.
+            for (pkg in enablePackages) {
+                val targetInfo = try {
+                    om.getOverlayInfo(pkg, userHandle)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to enable overlay: $packageName", e)
+                    Log.w(TAG, "Failed to inspect overlay info for $pkg", e)
+                    null
                 }
-            }, 500)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to apply overlays for $packageName", e)
+                if (targetInfo != null) {
+                    val wasEnabled = targetInfo.isEnabled
+                    val priorCategoryEnabled = if (!targetInfo.category.isNullOrEmpty()) {
+                        try {
+                            om.getOverlayInfosForTarget(targetInfo.targetPackageName, userHandle)
+                                .filter {
+                                    it.category == targetInfo.category &&
+                                        it.isEnabled &&
+                                        it.packageName != pkg
+                                }
+                                .map { it.packageName }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed to query category peers for $pkg", e)
+                            emptyList()
+                        }
+                    } else {
+                        emptyList()
+                    }
+
+                    try {
+                        if (!targetInfo.category.isNullOrEmpty()) {
+                            om.setEnabledExclusiveInCategory(pkg, userHandle)
+                        } else {
+                            om.setEnabled(pkg, true, userHandle)
+                        }
+                        if (!wasEnabled) {
+                            newlyEnabled.add(pkg)
+                        }
+                        disabledPreviouslyEnabled.addAll(priorCategoryEnabled)
+                        Log.d(TAG, "Enabled overlay: $pkg (user ${userHandle.identifier})")
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to enable overlay $pkg; rolling back", e)
+                        rollbackOverlays(om, newlyEnabled, disabledPreviouslyEnabled, userHandle)
+                        return false
+                    }
+                }
+            }
+        }
+
+        // 3. Persist Settings.Secure only after OverlayManager succeeded; roll back on write failure.
+        val saved = saveThemeConfig(updated)
+        if (!saved) {
+            if (om != null) {
+                rollbackOverlays(om, newlyEnabled, disabledPreviouslyEnabled, userHandle)
+            }
+            return false
+        }
+
+        syncOverlayPackagesSettings(updated.categoryThemes)
+        return true
+    }
+
+    private fun rollbackOverlays(
+        om: OverlayManager,
+        newlyEnabled: List<String>,
+        previouslyEnabled: Collection<String>,
+        userHandle: UserHandle,
+    ) {
+        for (pkg in newlyEnabled.asReversed()) {
+            try {
+                om.setEnabled(pkg, false, userHandle)
+                Log.d(TAG, "Rollback disabled overlay: $pkg")
+            } catch (e: Exception) {
+                Log.w(TAG, "Rollback failed to disable overlay: $pkg", e)
+            }
+        }
+        for (pkg in previouslyEnabled) {
+            try {
+                om.setEnabled(pkg, true, userHandle)
+                Log.d(TAG, "Rollback re-enabled overlay: $pkg")
+            } catch (e: Exception) {
+                Log.w(TAG, "Rollback failed to re-enable overlay: $pkg", e)
+            }
         }
     }
 
@@ -456,20 +768,29 @@ class ThemeEngineProxy(private val context: Context) {
     }
 
     fun setThemedIconStyle(style: String) {
-        Settings.Secure.putString(context.contentResolver, THEMED_ICON_STYLE_SETTING, style)
+        Settings.Secure.putStringForUser(
+            context.contentResolver,
+            THEMED_ICON_STYLE_SETTING,
+            style,
+            UserHandle.myUserId()
+        )
     }
 
     fun getThemedIconStyle(): String {
-        return Settings.Secure.getString(context.contentResolver, THEMED_ICON_STYLE_SETTING)
-            ?: ThemedIconStyle.AXION
+        return Settings.Secure.getStringForUser(
+            context.contentResolver,
+            THEMED_ICON_STYLE_SETTING,
+            UserHandle.myUserId()
+        ) ?: ThemedIconStyle.AXION
     }
 
     fun setThemedIconsEnabled(enabled: Boolean): Boolean {
         val secureUpdated = runCatching {
-            Settings.Secure.putInt(
+            Settings.Secure.putIntForUser(
                 context.contentResolver,
                 THEMED_ICONS_ENABLED_SETTING,
-                if (enabled) 1 else 0
+                if (enabled) 1 else 0,
+                UserHandle.myUserId()
             )
         }.onFailure {
             Log.w(TAG, "Failed to update Settings.Secure.$THEMED_ICONS_ENABLED_SETTING", it)
@@ -481,23 +802,32 @@ class ThemeEngineProxy(private val context: Context) {
     fun isThemedIconsEnabled(): Boolean {
         val launcherState = queryLauncherThemedIconsState()
         if (launcherState != null) {
-            val secureState = Settings.Secure.getInt(
+            val secureState = Settings.Secure.getIntForUser(
                 context.contentResolver,
                 THEMED_ICONS_ENABLED_SETTING,
-                0
+                0,
+                UserHandle.myUserId()
             ) == 1
             if (secureState != launcherState) {
                 runCatching {
-                    Settings.Secure.putInt(
+                    Settings.Secure.putIntForUser(
                         context.contentResolver,
                         THEMED_ICONS_ENABLED_SETTING,
-                        if (launcherState) 1 else 0
+                        if (launcherState) 1 else 0,
+                        UserHandle.myUserId()
                     )
+                }.onFailure {
+                    Log.w(TAG, "Failed to sync themed_icons setting with launcher", it)
                 }
             }
             return launcherState
         }
-        return Settings.Secure.getInt(context.contentResolver, THEMED_ICONS_ENABLED_SETTING, 0) == 1
+        return Settings.Secure.getIntForUser(
+            context.contentResolver,
+            THEMED_ICONS_ENABLED_SETTING,
+            0,
+            UserHandle.myUserId()
+        ) == 1
     }
 
     fun getAvailableOverlays(category: String): List<String> {
@@ -524,6 +854,8 @@ data class ThemeEngineConfig(
     val iconTheme: String? = null,
     val iconThemeTargets: List<String> = emptyList(),
     val categoryThemes: Map<String, String> = emptyMap(),
+    val perAppIconPacks: Map<String, String> = emptyMap(),
+    val unknownFields: Map<String, Any> = emptyMap(),
 )
 
 data class ThemeCategoryConfig(

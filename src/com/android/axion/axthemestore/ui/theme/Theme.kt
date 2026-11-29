@@ -41,7 +41,7 @@ object ThemeStoreTokens {
     val BentoStageRadius: Dp = 20.dp
     val SegmentedInnerRadius: Dp = PreferenceTokens.CornerRadiusInner // 4.dp
     val SegmentedItemGap: Dp = PreferenceTokens.ItemSpacing // 2.dp
-    val FloatingToolbarClearance: Dp = 104.dp
+    val FloatingToolbarClearance: Dp = 120.dp
 
     val BentoCardShape = RoundedCornerShape(BentoOuterRadius)
     val BentoStageShape = RoundedCornerShape(BentoStageRadius)
@@ -51,7 +51,7 @@ object ThemeStoreTokens {
      * incorporating live [WindowInsets.navigationBars] height across gesture and 3-button nav.
      */
     @Composable
-    fun floatingToolbarBottomPadding(extra: Dp = 0.dp): Dp {
+    fun floatingToolbarBottomPadding(extra: Dp = 16.dp): Dp {
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         return FloatingToolbarClearance + navBottom + extra
     }
