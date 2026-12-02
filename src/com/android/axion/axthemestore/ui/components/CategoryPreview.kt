@@ -83,7 +83,7 @@ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import kotlin.math.min
 
 /**
- * 24.dp M3 Expressive tonal bento category preview tile (`surfaceContainerLow` / `surfaceContainer`)
+ * 24.dp M3 Expressive tonal bento category preview tile (`surfaceContainerHigh` / `surfaceContainerHighest`)
  * with morphing `ExpressiveMorphContainer` icon badge and tabular count chip.
  */
 @Composable
@@ -113,7 +113,7 @@ fun CategoryBentoPreviewCard(
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val titleColor = if (selected) {
         MaterialTheme.colorScheme.onSecondaryContainer
@@ -173,7 +173,7 @@ fun CategoryBentoPreviewCard(
                     active = selected,
                     inactivePreset = ExpressiveShapePreset.PILL,
                     activePreset = ExpressiveShapePreset.PILL,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp),
                 ) {
@@ -192,7 +192,7 @@ fun CategoryBentoPreviewCard(
             text = title,
             style = MaterialTheme.typography.titleMediumEmphasized,
             color = titleColor,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

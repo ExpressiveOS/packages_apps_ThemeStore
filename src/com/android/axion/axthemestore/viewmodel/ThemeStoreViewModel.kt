@@ -28,18 +28,19 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.axion.axthemestore.R
-import com.android.axion.axthemestore.data.ThumbnailPreloader
 import com.android.axion.axthemestore.data.model.IconPack
 import com.android.axion.axthemestore.data.model.Theme
 import com.android.axion.axthemestore.data.model.ThemeCategory
 import com.android.axion.axthemestore.data.model.ThemeInstallState
 import com.android.axion.axthemestore.data.model.ThemeOverlay
+import com.android.axion.axthemestore.data.model.ThemesResponse
 import com.android.axion.axthemestore.data.model.hasUpdate
 import com.android.axion.axthemestore.data.repository.ThemeRepository
 import com.android.axion.axthemestore.download.ThemeDownloadManager
 import com.android.axion.axthemestore.engine.ThemeEngineProxy
 import com.android.axion.axthemestore.install.ThemeInstaller
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.util.concurrent.ConcurrentHashMap
 
 data class ThemeFeedbackEvent(
     val message: String,
@@ -88,6 +90,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     private val themeEngineProxy = ThemeEngineProxy(application)
     private val sharedPrefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val activeDownloadJobs = ConcurrentHashMap<String, Job>()
+
     private val _uiState = MutableStateFlow(ThemeStoreUiState())
     val uiState: StateFlow<ThemeStoreUiState> = _uiState.asStateFlow()
 
@@ -115,6 +119,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     private val _feedbackEvents = MutableSharedFlow<ThemeFeedbackEvent>(extraBufferCapacity = 8)
     val feedbackEvents: SharedFlow<ThemeFeedbackEvent> = _feedbackEvents.asSharedFlow()
 
+    private var lastCatalogResponse: ThemesResponse? = null
+
     private val overlayPreviewMap: Map<String, String> by lazy {
         val map = mutableMapOf<String, String>()
         runCatching {
@@ -123,6 +129,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 val parts = entry.split("|", limit = 2)
                 if (parts.size == 2) map[parts[0]] = parts[1]
             }
+        }.onFailure {
+            Log.w(TAG, "Failed to load overlay_preview_map array", it)
         }
         map
     }
@@ -162,6 +170,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     override fun onCleared() {
         runCatching {
             getApplication<Application>().contentResolver.unregisterContentObserver(themedIconsObserver)
+        }.onFailure {
+            Log.w(TAG, "Failed to unregister themed icons observer", it)
         }
         super.onCleared()
     }
@@ -194,6 +204,101 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         _categoryThemes.value = cats
     }
 
+    private fun mergeThemesAndCategories(
+        catalogResponse: ThemesResponse?,
+        thirdPartyThemes: List<Theme>,
+    ): Pair<List<Theme>, List<ThemeCategory>> {
+        val baseThemes = catalogResponse?.themes.orEmpty()
+        val baseCategories = catalogResponse?.categories.orEmpty()
+        val allThemes = baseThemes + thirdPartyThemes
+
+        val extraCategories = thirdPartyThemes
+            .map { it.category }
+            .distinct()
+            .filter { cat -> cat != "local" && baseCategories.none { it.id == cat } }
+            .map { cat ->
+                val rawName = cat.replace('_', ' ')
+                    .split(' ')
+                    .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+                ThemeCategory(
+                    id = cat,
+                    name = repository.normalizeCategoryName(cat, rawName),
+                    icon = "palette"
+                )
+            }
+
+        val categories = (baseCategories + extraCategories).let { cats ->
+            if (thirdPartyThemes.any { it.category == "local" } && cats.none { it.id == "local" }) {
+                cats + ThemeCategory(
+                    id = "local",
+                    name = getString(R.string.installed),
+                    icon = "category"
+                )
+            } else {
+                cats
+            }
+        }
+
+        return allThemes to categories
+    }
+
+    fun onPackageChanged(packageName: String, action: String?) {
+        if (packageName.isBlank()) return
+        viewModelScope.launch {
+            val isRelevant = withContext(Dispatchers.IO) {
+                val knownOverlayPackages = _uiState.value.themes
+                    .flatMap { it.overlays }
+                    .map { it.packageName }
+                    .toSet()
+                val knownIconPacks = _uiState.value.iconPacks
+                    .map { it.packageName }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                val knownSystemOverlays = (_systemOverlayState.value.signalPacks +
+                    _systemOverlayState.value.wifiPacks)
+                    .map { it.packageName }
+                    .toSet()
+
+                packageName in knownOverlayPackages ||
+                    packageName in knownIconPacks ||
+                    packageName in knownSystemOverlays ||
+                    repository.isRelevantThemeOrIconPackPackage(packageName)
+            }
+
+            if (!isRelevant) return@launch
+
+            Log.d(TAG, "Refreshing local theme state for package event ($action): $packageName")
+            refreshLocalPackagesOnly()
+        }
+    }
+
+    private suspend fun refreshLocalPackagesOnly() {
+        val catalogResponse = lastCatalogResponse ?: withContext(Dispatchers.IO) {
+            repository.getCachedCatalogResponse()
+        }
+        val storePackages = catalogResponse?.themes
+            ?.flatMap { it.overlays }
+            ?.map { it.packageName }
+            ?.toSet()
+            ?: emptySet()
+
+        val thirdPartyThemes = withContext(Dispatchers.IO) {
+            repository.getInstalledThirdPartyThemes(storePackages)
+        }
+        val (allThemes, categories) = mergeThemesAndCategories(catalogResponse, thirdPartyThemes)
+
+        _uiState.update { state ->
+            state.copy(
+                themes = allThemes,
+                categories = categories,
+            )
+        }
+        updateInstallStates(allThemes)
+        refreshComponentStates()
+        loadIconPacks()
+        loadSystemOverlayPackages()
+    }
+
     fun loadThemes(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -203,7 +308,11 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 repository.fetchThemes(forceRefresh)
             }
             fetchResult.fold(
-                onSuccess = { response ->
+                onSuccess = { catalogResult ->
+                    val response = catalogResult.response
+                    lastCatalogResponse = response
+                    val isOfflineMode = !online || catalogResult.isOffline
+
                     val storePackages = response.themes
                         .flatMap { it.overlays }
                         .map { it.packageName }
@@ -213,48 +322,26 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                         repository.getInstalledThirdPartyThemes(storePackages)
                     }
 
-                    val allThemes = response.themes + thirdPartyThemes
-
-                    val baseCategories = response.categories
-
-                    val extraCategories = thirdPartyThemes
-                        .map { it.category }
-                        .distinct()
-                        .filter { cat -> cat != "local" && baseCategories.none { it.id == cat } }
-                        .map { cat ->
-                            val rawName = cat.replace('_', ' ')
-                                .split(' ')
-                                .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
-                            ThemeCategory(
-                                id = cat,
-                                name = repository.normalizeCategoryName(cat, rawName),
-                                icon = "palette"
-                            )
-                        }
-
-                    val categories = (baseCategories + extraCategories).let { cats ->
-                        if (thirdPartyThemes.any { it.category == "local" }) {
-                            cats + ThemeCategory(
-                                id = "local",
-                                name = getString(R.string.installed),
-                                icon = "category"
-                            )
-                        } else cats
-                    }
+                    val (allThemes, categories) = mergeThemesAndCategories(response, thirdPartyThemes)
 
                     _uiState.update { state ->
                         state.copy(
                             isLoading = false,
-                            isOffline = !online,
+                            isOffline = isOfflineMode,
                             themes = allThemes,
                             categories = categories,
                             error = null
                         )
                     }
+                    if (catalogResult.isOffline) {
+                        emitFeedback(
+                            message = getString(R.string.offline_mode_banner),
+                            actionLabel = getString(R.string.retry),
+                            onAction = { loadThemes(forceRefresh = true) },
+                        )
+                    }
                     updateInstallStates(allThemes)
-
                     refreshComponentStates()
-                    ThumbnailPreloader.preload(getApplication(), allThemes)
                 },
                 onFailure = { error ->
                     Log.e(TAG, "Failed to load themes, entering offline mode", error)
@@ -263,21 +350,7 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                         repository.getInstalledThirdPartyThemes(emptySet())
                     }
 
-                    val offlineCategories = thirdPartyThemes
-                        .map { it.category }
-                        .distinct()
-                        .map { cat ->
-                            val rawName = cat.replace('_', ' ')
-                                .split(' ')
-                                .joinToString(" ") { part ->
-                                    part.replaceFirstChar { c -> c.uppercase() }
-                                }
-                            ThemeCategory(
-                                id = cat,
-                                name = repository.normalizeCategoryName(cat, rawName),
-                                icon = "palette"
-                            )
-                        }
+                    val (_, offlineCategories) = mergeThemesAndCategories(null, thirdPartyThemes)
 
                     val errorMessage = if (!online) {
                         getString(R.string.network_offline_error)
@@ -303,7 +376,6 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     updateInstallStates(thirdPartyThemes)
                     refreshComponentStates()
-                    ThumbnailPreloader.preload(getApplication(), thirdPartyThemes)
                 }
             )
         }
@@ -326,6 +398,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                             isActive = pkg == activeSignal,
                             previewResPrefix = overlayPreviewMap[pkg] ?: "",
                         )
+                    }.onFailure {
+                        Log.w(TAG, "Failed to inspect signal overlay package $pkg", it)
                     }.getOrNull()
                 }
 
@@ -338,6 +412,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                             isActive = pkg == activeWifi,
                             previewResPrefix = overlayPreviewMap[pkg] ?: "",
                         )
+                    }.onFailure {
+                        Log.w(TAG, "Failed to inspect wifi overlay package $pkg", it)
                     }.getOrNull()
                 }
 
@@ -358,16 +434,17 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         label: String,
     ) {
         viewModelScope.launch {
+            val targetKey = if (isSignal) "signal" else "wifi"
             val success = withContext(Dispatchers.IO) {
-                val categorySaved = themeEngineProxy.setCategoryTheme(category, packageName)
-                val targets = (themeEngineProxy.getIconThemeTargets() + listOf(
-                    if (isSignal) "signal" else "wifi"
-                )).distinct()
-                val iconsSaved = themeEngineProxy.setIconThemeWithTargets(packageName, targets)
-                if (categorySaved || iconsSaved) {
+                val applied = themeEngineProxy.applySystemOverlayPack(
+                    category = category,
+                    targetKey = targetKey,
+                    packageName = packageName,
+                )
+                if (applied) {
                     themeEngineProxy.notifyThemeChanged()
                 }
-                categorySaved && iconsSaved
+                applied
             }
             refreshComponentStates()
             loadSystemOverlayPackages()
@@ -385,8 +462,16 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
     fun disableSystemOverlayPack(category: String, label: String) {
         viewModelScope.launch {
+            val targetKey = when (category) {
+                CATEGORY_SIGNAL -> "signal"
+                CATEGORY_WIFI -> "wifi"
+                else -> null
+            }
             val success = withContext(Dispatchers.IO) {
-                val cleared = themeEngineProxy.clearCategoryTheme(category)
+                val cleared = themeEngineProxy.disableSystemOverlayPack(
+                    category = category,
+                    targetKey = targetKey,
+                )
                 if (cleared) {
                     themeEngineProxy.notifyThemeChanged()
                 }
@@ -417,25 +502,45 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private suspend fun updateInstallStates(themes: List<Theme>) = withContext(Dispatchers.IO) {
+        val currentUiStyle = themeEngineProxy.getUiStyle()
         val enabledThemes = themeEngineProxy.getEnabledThemes()
         val categoryThemes = themeEngineProxy.getCategoryThemes()
+        val existingStates = _themeStates.value
 
         val states = themes.associate { theme ->
-            val state = when {
-                theme.isUnified && theme.overlays.isNotEmpty() -> {
-                    val packageName = theme.overlays.first().packageName
-                    val isInstalled = repository.isThemeInstalled(packageName)
-                    val targets = theme.overlays.first().targets
-                    val isAnyComponentActive = targets.any { target ->
-                        categoryThemes[target] == packageName
-                    }
+            val existing = existingStates[theme.id]
+            if (existing is ThemeInstallState.Downloading || existing is ThemeInstallState.Installing) {
+                return@associate theme.id to existing
+            }
 
-                    when {
-                        isAnyComponentActive -> ThemeInstallState.Installed(theme.versionCode)
-                        isInstalled -> ThemeInstallState.InstalledInactive(
-                            repository.getInstalledVersionCode(packageName) ?: theme.versionCode
-                        )
-                        else -> ThemeInstallState.NotInstalled
+            val state = when {
+                theme.isUiStyle -> {
+                    if (theme.uiStyleId != null && theme.uiStyleId == currentUiStyle) {
+                        ThemeInstallState.Installed(theme.versionCode)
+                    } else {
+                        ThemeInstallState.NotInstalled
+                    }
+                }
+                theme.overlays.isEmpty() -> ThemeInstallState.NotInstalled
+                theme.isUnified -> {
+                    val firstOverlay = theme.overlays.firstOrNull()
+                    if (firstOverlay == null) {
+                        ThemeInstallState.NotInstalled
+                    } else {
+                        val packageName = firstOverlay.packageName
+                        val isInstalled = repository.isThemeInstalled(packageName)
+                        val targets = firstOverlay.targets
+                        val isAnyComponentActive = targets.any { target ->
+                            categoryThemes[target] == packageName
+                        }
+
+                        when {
+                            isAnyComponentActive -> ThemeInstallState.Installed(theme.versionCode)
+                            isInstalled -> ThemeInstallState.InstalledInactive(
+                                repository.getInstalledVersionCode(packageName) ?: theme.versionCode
+                            )
+                            else -> ThemeInstallState.NotInstalled
+                        }
                     }
                 }
                 else -> {
@@ -445,15 +550,16 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
                     val isAnyActive = theme.overlays.any { overlay ->
                         enabledThemes[overlay.componentId] == overlay.packageName
-                                || categoryThemes[overlay.componentId] == overlay.packageName
+                            || categoryThemes[overlay.componentId] == overlay.packageName
                     }
 
                     when {
                         installedOverlays.isEmpty() -> ThemeInstallState.NotInstalled
                         installedOverlays.size == theme.overlays.size -> {
-                            val firstOverlay = theme.overlays.first()
-                            val installedVersion = repository.getInstalledVersionCode(firstOverlay.packageName)
-                                ?: theme.versionCode
+                            val firstOverlay = theme.overlays.firstOrNull()
+                            val installedVersion = firstOverlay?.let {
+                                repository.getInstalledVersionCode(it.packageName)
+                            } ?: theme.versionCode
 
                             if (isAnyActive) {
                                 ThemeInstallState.Installed(installedVersion)
@@ -476,6 +582,10 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun performQuickAction(theme: Theme, onOpenDetail: (Theme) -> Unit) {
+        if (theme.isUiStyle) {
+            applyUiStyle(theme)
+            return
+        }
         val currentState = _themeStates.value[theme.id] ?: ThemeInstallState.NotInstalled
         when (currentState) {
             is ThemeInstallState.NotInstalled,
@@ -512,9 +622,12 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
     fun searchThemes(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+    }
 
-        if (query.trim().length >= 2) {
-            saveSearchQuery(query.trim())
+    fun submitSearchQuery(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.length >= 2) {
+            saveSearchQuery(trimmed)
         }
     }
 
@@ -530,8 +643,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
             val query = state.searchQuery.lowercase()
             themes = themes.filter { theme ->
                 theme.name.lowercase().contains(query) ||
-                theme.description.lowercase().contains(query) ||
-                theme.author.lowercase().contains(query)
+                    theme.description.lowercase().contains(query) ||
+                    theme.author.lowercase().contains(query)
             }
         }
 
@@ -539,7 +652,23 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun downloadTheme(theme: Theme) {
-        if (theme.overlays.isEmpty()) {
+        if (theme.isUiStyle) {
+            applyUiStyle(theme)
+            return
+        }
+
+        if (activeDownloadJobs[theme.id]?.isActive == true) {
+            Log.d(TAG, "Ignoring duplicate download request for ${theme.id}")
+            return
+        }
+
+        val overlaysToDownload = if (theme.isUnified) {
+            listOfNotNull(theme.overlays.firstOrNull())
+        } else {
+            theme.overlays.filter { it.enabled }
+        }
+
+        if (overlaysToDownload.isEmpty()) {
             val msg = getString(R.string.error_no_overlays)
             _themeStates.update {
                 it + (theme.id to ThemeInstallState.Error(msg))
@@ -562,57 +691,61 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
 
-        viewModelScope.launch {
-            val overlaysToDownload = if (theme.isUnified) {
-                listOf(theme.overlays.first())
-            } else {
-                theme.overlays.filter { it.enabled }
-            }
+        val job = viewModelScope.launch {
+            try {
+                val downloadedFiles = mutableMapOf<String, java.io.File>()
 
-            val downloadedFiles = mutableMapOf<String, java.io.File>()
+                for ((index, overlay) in overlaysToDownload.withIndex()) {
+                    val baseProgress = index.toFloat() / overlaysToDownload.size
+                    _themeStates.update {
+                        it + (theme.id to ThemeInstallState.Downloading(baseProgress, overlay.componentId))
+                    }
 
-            for ((index, overlay) in overlaysToDownload.withIndex()) {
-                val baseProgress = index.toFloat() / overlaysToDownload.size
+                    val file = downloadOverlay(theme.id, overlay) { overlayProgress ->
+                        val combined = (index + overlayProgress) / overlaysToDownload.size
+                        _themeStates.update {
+                            it + (theme.id to ThemeInstallState.Downloading(combined, overlay.componentId))
+                        }
+                    }
+                    if (file == null) {
+                        val offlineNow = !isNetworkAvailable()
+                        if (offlineNow) _uiState.update { it.copy(isOffline = true) }
+                        val errorMsg = if (offlineNow) {
+                            getString(R.string.network_offline_error)
+                        } else {
+                            getString(R.string.error_download_failed, overlay.componentId)
+                        }
+                        _themeStates.update {
+                            it + (theme.id to ThemeInstallState.Error(errorMsg))
+                        }
+                        emitFeedback(
+                            message = getString(R.string.download_failed_snackbar, theme.name),
+                            actionLabel = getString(R.string.retry),
+                            onAction = { downloadTheme(theme) },
+                        )
+                        return@launch
+                    }
+                    downloadedFiles[overlay.componentId] = file
+                }
+
+                _uiState.update { it.copy(isOffline = false) }
                 _themeStates.update {
-                    it + (theme.id to ThemeInstallState.Downloading(baseProgress, overlay.componentId))
+                    it + (theme.id to ThemeInstallState.Downloaded(downloadedFiles))
                 }
-
-                val file = downloadOverlay(theme.id, overlay) { overlayProgress ->
-                    val combined = (index + overlayProgress) / overlaysToDownload.size
-                    _themeStates.update {
-                        it + (theme.id to ThemeInstallState.Downloading(combined, overlay.componentId))
-                    }
-                }
-                if (file == null) {
-                    val offlineNow = !isNetworkAvailable()
-                    if (offlineNow) _uiState.update { it.copy(isOffline = true) }
-                    val errorMsg = if (offlineNow) {
-                        getString(R.string.network_offline_error)
-                    } else {
-                        getString(R.string.error_download_failed, overlay.componentId)
-                    }
-                    _themeStates.update {
-                        it + (theme.id to ThemeInstallState.Error(errorMsg))
-                    }
-                    emitFeedback(
-                        message = getString(R.string.download_failed_snackbar, theme.name),
-                        actionLabel = getString(R.string.retry),
-                        onAction = { downloadTheme(theme) },
-                    )
-                    return@launch
-                }
-                downloadedFiles[overlay.componentId] = file
+                Log.d(TAG, "Successfully downloaded theme ${theme.name}")
+            } finally {
+                activeDownloadJobs.remove(theme.id)
             }
-
-            _uiState.update { it.copy(isOffline = false) }
-            _themeStates.update {
-                it + (theme.id to ThemeInstallState.Downloaded(downloadedFiles))
-            }
-            Log.d(TAG, "Successfully downloaded theme ${theme.name}")
         }
+        activeDownloadJobs[theme.id] = job
     }
 
     fun installTheme(theme: Theme) {
+        if (theme.isUiStyle) {
+            applyUiStyle(theme)
+            return
+        }
+
         val currentState = _themeStates.value[theme.id]
         if (currentState !is ThemeInstallState.Downloaded) {
             val msg = getString(R.string.error_files_missing)
@@ -628,15 +761,20 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         val filesToInstall = currentState.files
+        val overlays = if (theme.isUnified) {
+            listOfNotNull(theme.overlays.firstOrNull())
+        } else {
+            theme.overlays.filter { it.enabled }
+        }
+        if (overlays.isEmpty()) {
+            val msg = getString(R.string.error_no_overlays)
+            _themeStates.update { it + (theme.id to ThemeInstallState.Error(msg)) }
+            emitFeedback(getString(R.string.install_failed_snackbar, theme.name))
+            return
+        }
 
         viewModelScope.launch {
             _themeStates.update { it + (theme.id to ThemeInstallState.Installing) }
-
-            val overlays = if (theme.isUnified) {
-                listOf(theme.overlays.first())
-            } else {
-                theme.overlays.filter { it.enabled }
-            }
 
             for (overlay in overlays) {
                 val apkFile = filesToInstall[overlay.componentId]
@@ -670,8 +808,9 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 apkFile.delete()
             }
 
-            if (theme.isUnified && theme.overlays.isNotEmpty()) {
-                val packageName = theme.overlays.first().packageName
+            val firstOverlay = theme.overlays.firstOrNull()
+            if (theme.isUnified && firstOverlay != null) {
+                val packageName = firstOverlay.packageName
                 val actualTargets = withContext(Dispatchers.IO) {
                     readTargetsFromInstalledApk(packageName)
                 }
@@ -727,7 +866,8 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                             targets.add(category)
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to read target array $arrayName from $packageName", e)
                 }
             }
         } catch (e: Exception) {
@@ -746,8 +886,9 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         var resultFile: java.io.File? = null
 
         downloadManager.downloadTheme(
-            "${themeId}_${overlay.componentId}",
-            overlay.downloadUrl
+            themeId = "${themeId}_${overlay.componentId}",
+            downloadUrl = overlay.downloadUrl,
+            expectedSha256 = overlay.sha256,
         ).collect { state ->
             when (state) {
                 is ThemeDownloadManager.DownloadState.Progress -> {
@@ -759,7 +900,7 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 is ThemeDownloadManager.DownloadState.Error -> {
                     Log.e(TAG, "Download failed for ${overlay.componentId}", state.exception)
                 }
-                else -> {}
+                else -> Unit
             }
         }
 
@@ -777,21 +918,21 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun disableTheme(theme: Theme) {
+        if (theme.overlays.isEmpty()) return
+
         viewModelScope.launch {
             val success = withContext(Dispatchers.IO) {
                 if (theme.isUnified) {
-                    val packageName = theme.overlays.first().packageName
-                    themeEngineProxy.clearIconTheme()
-                    themeEngineProxy.clearCategoryThemesForPackage(packageName)
+                    val packageName = theme.overlays.firstOrNull()?.packageName ?: return@withContext false
+                    val cleared = themeEngineProxy.clearCategoryThemesForPackage(packageName)
+                    if (cleared) themeEngineProxy.notifyThemeChanged()
+                    cleared
                 } else {
-                    var ok = true
-                    for (overlay in theme.overlays) {
-                        if (!themeEngineProxy.clearCategoryTheme(overlay.componentId)) {
-                            ok = false
-                        }
-                    }
-                    themeEngineProxy.notifyThemeChanged()
-                    ok
+                    val categories = theme.overlays.map { it.componentId }
+                    val packages = theme.overlays.map { it.packageName }.toSet()
+                    val cleared = themeEngineProxy.clearThemeOverlays(categories, packages)
+                    if (cleared) themeEngineProxy.notifyThemeChanged()
+                    cleared
                 }
             }
 
@@ -811,13 +952,33 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun uninstallTheme(theme: Theme, onComplete: (() -> Unit)? = null) {
+        val overlaysToUninstall = if (theme.isUnified) {
+            listOfNotNull(theme.overlays.firstOrNull())
+        } else {
+            theme.overlays
+        }
+        if (overlaysToUninstall.isEmpty()) {
+            onComplete?.invoke()
+            return
+        }
+
         viewModelScope.launch {
-            val overlaysToUninstall = if (theme.isUnified) {
-                listOf(theme.overlays.first())
-            } else {
-                theme.overlays
+            // 1. Clean up and disable overlays/config BEFORE uninstalling packages.
+            withContext(Dispatchers.IO) {
+                if (theme.isUnified) {
+                    val packageName = overlaysToUninstall.firstOrNull()?.packageName
+                    if (packageName != null) {
+                        themeEngineProxy.clearCategoryThemesForPackage(packageName)
+                    }
+                } else {
+                    val categories = overlaysToUninstall.map { it.componentId }
+                    val packages = overlaysToUninstall.map { it.packageName }.toSet()
+                    themeEngineProxy.clearThemeOverlays(categories, packages)
+                }
+                themeEngineProxy.notifyThemeChanged()
             }
 
+            // 2. Uninstall the overlay packages cleanly.
             for (overlay in overlaysToUninstall) {
                 val installed = withContext(Dispatchers.IO) {
                     repository.isThemeInstalled(overlay.packageName)
@@ -825,33 +986,57 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 if (installed) {
                     installer.uninstallTheme(overlay.packageName).collect { result ->
                         if (result is ThemeInstaller.InstallResult.Failure) {
-                            Log.e(TAG, "Failed to uninstall ${overlay.componentId}")
+                            Log.e(
+                                TAG,
+                                "Failed to uninstall ${overlay.componentId}: code=${result.errorCode}, msg=${result.errorMessage}"
+                            )
                         }
                     }
                 }
             }
 
-            withContext(Dispatchers.IO) {
-                if (theme.isUnified) {
-                    val packageName = theme.overlays.first().packageName
-                    themeEngineProxy.clearIconTheme()
-                    themeEngineProxy.clearCategoryThemesForPackage(packageName)
-                } else {
-                    val categories = theme.overlays.map { it.componentId }
-                    themeEngineProxy.disableThemeOverlays(categories)
-                }
-            }
-
             refreshComponentStates()
-
-            delay(500)
+            delay(300)
             updateInstallStates(_uiState.value.themes)
-
             onComplete?.invoke()
         }
     }
 
+    fun applyUiStyle(theme: Theme) {
+        val styleId = theme.uiStyleId
+        if (styleId == null) {
+            val msg = getString(R.string.error_apply_failed)
+            _themeStates.update { it + (theme.id to ThemeInstallState.Error(msg)) }
+            emitFeedback(getString(R.string.apply_failed_snackbar, theme.name))
+            return
+        }
+
+        viewModelScope.launch {
+            val applied = withContext(Dispatchers.IO) {
+                themeEngineProxy.setUiStyle(styleId)
+            }
+            if (applied) {
+                updateInstallStates(_uiState.value.themes)
+                emitFeedback(getString(R.string.theme_applied_snackbar, theme.name))
+                Log.d(TAG, "Applied UI style: $styleId")
+            } else {
+                val msg = getString(R.string.error_apply_failed)
+                _themeStates.update { it + (theme.id to ThemeInstallState.Error(msg)) }
+                emitFeedback(
+                    message = getString(R.string.apply_failed_snackbar, theme.name),
+                    actionLabel = getString(R.string.retry),
+                    onAction = { applyUiStyle(theme) },
+                )
+            }
+        }
+    }
+
     fun applyTheme(theme: Theme) {
+        if (theme.isUiStyle) {
+            applyUiStyle(theme)
+            return
+        }
+
         if (theme.overlays.isEmpty()) {
             val msg = getString(R.string.error_no_overlays)
             _themeStates.update {
@@ -863,12 +1048,14 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
         viewModelScope.launch {
             if (theme.isUnified) {
-                val overlay = theme.overlays.first()
+                val overlay = theme.overlays.firstOrNull() ?: return@launch
                 val targetsToApply = _pendingComponentChanges.value[theme.id] ?: emptySet()
 
                 if (targetsToApply.isNotEmpty()) {
                     val applied = withContext(Dispatchers.IO) {
-                        themeEngineProxy.applyThemeComponents(overlay.packageName, targetsToApply.toList())
+                        val ok = themeEngineProxy.applyThemeComponents(overlay.packageName, targetsToApply.toList())
+                        if (ok) themeEngineProxy.notifyThemeChanged()
+                        ok
                     }
                     if (applied) {
                         _pendingComponentChanges.update { it - theme.id }
@@ -892,14 +1079,9 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                     Log.w(TAG, "Attempted to apply theme ${theme.name} with no targets selected")
                 }
             } else {
+                val entries = theme.overlays.associate { it.componentId to it.packageName }
                 val success = withContext(Dispatchers.IO) {
-                    var ok = true
-                    for (overlay in theme.overlays) {
-                        val category = overlay.componentId
-                        if (!themeEngineProxy.setCategoryTheme(category, overlay.packageName)) {
-                            ok = false
-                        }
-                    }
+                    val ok = themeEngineProxy.applyCategoryThemes(entries)
                     if (ok) {
                         themeEngineProxy.notifyThemeChanged()
                     }
@@ -976,11 +1158,13 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
         val themeId = theme.id
         val pending = _pendingComponentChanges.value[themeId] ?: return
+        val overlay = theme.overlays.firstOrNull() ?: return
 
         viewModelScope.launch {
-            val overlay = theme.overlays.first()
             val success = withContext(Dispatchers.IO) {
-                themeEngineProxy.applyThemeComponents(overlay.packageName, pending.toList())
+                val ok = themeEngineProxy.applyThemeComponents(overlay.packageName, pending.toList())
+                if (ok) themeEngineProxy.notifyThemeChanged()
+                ok
             }
 
             if (success) {
@@ -1017,13 +1201,14 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun applyThemeComponents(theme: Theme, selectedCategories: List<String>) {
-        if (!theme.isUnified || theme.overlays.isEmpty()) return
+        if (!theme.isUnified) return
+        val packageName = theme.overlays.firstOrNull()?.packageName ?: return
 
         viewModelScope.launch {
-            val packageName = theme.overlays.first().packageName
-
             val success = withContext(Dispatchers.IO) {
-                themeEngineProxy.applyThemeComponents(packageName, selectedCategories)
+                val ok = themeEngineProxy.applyThemeComponents(packageName, selectedCategories)
+                if (ok) themeEngineProxy.notifyThemeChanged()
+                ok
             }
             if (success) {
                 Log.d(TAG, "Applied ${selectedCategories.size} categories from ${theme.name}")
@@ -1049,11 +1234,17 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearCategoryTheme(category: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                themeEngineProxy.clearCategoryTheme(category)
+            val cleared = withContext(Dispatchers.IO) {
+                val ok = themeEngineProxy.clearCategoryTheme(category)
+                if (ok) themeEngineProxy.notifyThemeChanged()
+                ok
             }
             refreshComponentStates()
+            loadSystemOverlayPackages()
             updateInstallStates(_uiState.value.themes)
+            if (!cleared) {
+                emitFeedback(getString(R.string.error_disable_failed))
+            }
         }
     }
 
@@ -1063,6 +1254,18 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         val theme = _uiState.value.themes.find { it.id == themeId } ?: return
         viewModelScope.launch {
             val newState = withContext(Dispatchers.IO) {
+                if (theme.isUiStyle) {
+                    val currentStyle = themeEngineProxy.getUiStyle()
+                    return@withContext if (theme.uiStyleId != null && theme.uiStyleId == currentStyle) {
+                        ThemeInstallState.Installed(theme.versionCode)
+                    } else {
+                        ThemeInstallState.NotInstalled
+                    }
+                }
+                if (theme.overlays.isEmpty()) {
+                    return@withContext ThemeInstallState.NotInstalled
+                }
+
                 val installedOverlays = theme.overlays.filter { overlay ->
                     repository.isThemeInstalled(overlay.packageName)
                 }.map { overlay -> overlay.componentId }.toSet()
@@ -1078,8 +1281,9 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 when {
                     installedOverlays.isEmpty() -> ThemeInstallState.NotInstalled
                     installedOverlays.size == theme.overlays.size -> {
-                        val ver = repository.getInstalledVersionCode(theme.overlays.first().packageName)
-                            ?: theme.versionCode
+                        val ver = theme.overlays.firstOrNull()?.let {
+                            repository.getInstalledVersionCode(it.packageName)
+                        } ?: theme.versionCode
                         if (isAnyActive) ThemeInstallState.Installed(ver)
                         else ThemeInstallState.InstalledInactive(ver)
                     }
@@ -1106,12 +1310,29 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
     fun applyIconPack(packageName: String) {
         viewModelScope.launch {
-            val success = withContext(Dispatchers.IO) {
-                if (packageName.isEmpty()) themeEngineProxy.clearIconPack()
-                else themeEngineProxy.setIconPack(packageName)
+            val (success, liveThemedEnabled) = withContext(Dispatchers.IO) {
+                val ok = if (packageName.isEmpty()) {
+                    themeEngineProxy.clearIconPack()
+                } else {
+                    themeEngineProxy.setIconPack(packageName)
+                }
+                if (ok) {
+                    // Selecting an icon pack (or explicitly resetting to System Default icon pack)
+                    // disables monochrome themed icons so the two states remain mutually exclusive.
+                    if (themeEngineProxy.isThemedIconsEnabled()) {
+                        themeEngineProxy.setThemedIconsEnabled(false)
+                    }
+                    themeEngineProxy.notifyThemeChanged()
+                }
+                ok to themeEngineProxy.isThemedIconsEnabled()
             }
             if (success) {
-                _uiState.update { it.copy(currentIconPack = if (packageName.isEmpty()) null else packageName) }
+                _uiState.update {
+                    it.copy(
+                        currentIconPack = if (packageName.isEmpty()) null else packageName,
+                        themedIconsEnabled = liveThemedEnabled,
+                    )
+                }
             }
         }
     }
@@ -1139,15 +1360,18 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setThemedIconsEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            val liveEnabled = withContext(Dispatchers.IO) {
+            val (liveEnabled, liveIconPack) = withContext(Dispatchers.IO) {
                 themeEngineProxy.setThemedIconsEnabled(enabled)
-                if (enabled) themeEngineProxy.setIconPack("")
-                themeEngineProxy.isThemedIconsEnabled()
+                val nowEnabled = themeEngineProxy.isThemedIconsEnabled()
+                if (nowEnabled) {
+                    themeEngineProxy.clearIconPack()
+                }
+                nowEnabled to themeEngineProxy.getIconPack()
             }
             _uiState.update {
                 it.copy(
                     themedIconsEnabled = liveEnabled,
-                    currentIconPack = if (liveEnabled) null else it.currentIconPack,
+                    currentIconPack = if (liveEnabled) null else liveIconPack,
                 )
             }
         }

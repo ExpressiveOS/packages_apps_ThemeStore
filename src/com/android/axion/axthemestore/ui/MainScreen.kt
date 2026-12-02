@@ -22,6 +22,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -38,10 +40,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -97,6 +103,8 @@ import com.android.axion.compose.expressive.ExpressiveToolbarIconButton
 import com.android.axion.compose.expressive.rememberExpressiveHaptics
 import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
 import com.android.axion.compose.scaffold.AxionScaffold
+
+private const val MAIN_SCREEN_TAG = "MainScreen"
 
 private enum class TopLevelDestination(
     val route: String,
@@ -155,12 +163,11 @@ fun MainScreen(
         }
     }
 
-    DisposableEffect(context) {
+    DisposableEffect(context, viewModel) {
         val packageReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                viewModel.loadThemes(forceRefresh = true)
-                viewModel.loadIconPacks()
-                viewModel.loadSystemOverlayPackages()
+                val pkg = intent?.data?.schemeSpecificPart ?: return
+                viewModel.onPackageChanged(pkg, intent.action)
             }
         }
 
@@ -171,9 +178,13 @@ fun MainScreen(
             addDataScheme("package")
         }
 
-        context.registerReceiver(packageReceiver, filter)
+        context.registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         onDispose {
-            context.unregisterReceiver(packageReceiver)
+            try {
+                context.unregisterReceiver(packageReceiver)
+            } catch (e: Exception) {
+                Log.w(MAIN_SCREEN_TAG, "Failed to unregister package receiver", e)
+            }
         }
     }
 
@@ -238,11 +249,11 @@ fun MainScreen(
                     onBackClick = topLevelBack,
                     onThemeClick = { theme ->
                         haptics.performConfirm()
-                        navController.navigate("detail/${theme.id}")
+                        navController.navigate("detail/${Uri.encode(theme.id)}")
                     },
                     onNavigateToCategory = { categoryId ->
                         haptics.performStepTick()
-                        navController.navigate("category/$categoryId")
+                        navController.navigate("category/${Uri.encode(categoryId)}")
                     },
                     onNavigateToInstalledComponents = {
                         navigateTopLevel(TopLevelDestination.INSTALLED)
@@ -275,14 +286,14 @@ fun MainScreen(
                 route = "category/{categoryId}",
                 arguments = listOf(navArgument("categoryId") { type = NavType.StringType }),
             ) { backStackEntry ->
-                val categoryId = backStackEntry.arguments?.getString("categoryId")
+                val categoryId = backStackEntry.arguments?.getString("categoryId")?.let(Uri::decode)
                 if (categoryId != null) {
                     CategoryThemesScreen(
                         categoryId = categoryId,
                         viewModel = viewModel,
                         onThemeClick = { theme ->
                             haptics.performConfirm()
-                            navController.navigate("detail/${theme.id}")
+                            navController.navigate("detail/${Uri.encode(theme.id)}")
                         },
                         onBackClick = { navController.popBackStack() },
                     )
@@ -298,7 +309,7 @@ fun MainScreen(
                 route = "detail/{themeId}",
                 arguments = listOf(navArgument("themeId") { type = NavType.StringType }),
             ) { backStackEntry ->
-                val themeId = backStackEntry.arguments?.getString("themeId")
+                val themeId = backStackEntry.arguments?.getString("themeId")?.let(Uri::decode)
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val theme = uiState.themes.find { it.id == themeId }
 
@@ -320,6 +331,7 @@ fun MainScreen(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .imePadding()
                 .padding(
                     start = 16.dp,
@@ -337,6 +349,7 @@ fun MainScreen(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
@@ -435,13 +448,14 @@ private fun ThemeStoreNavigationToolbar(
             if (selected) {
                 ExpressiveMorphButton(
                     onClick = { onSelectDestination(destination) },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     selected = true,
                     restingPreset = ExpressiveShapePreset.PILL,
                     pressedPreset = ExpressiveShapePreset.SQUIRCLE,
                     selectedPreset = ExpressiveShapePreset.PILL,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     hapticOnClick = false,
                     leadingIcon = {
                         Icon(

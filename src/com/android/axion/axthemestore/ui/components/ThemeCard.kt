@@ -14,11 +14,17 @@
  * limitations under the License.
  */
 
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalGlideComposeApi::class)
+@file:OptIn(
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalGlideComposeApi::class,
+)
 
 package com.android.axion.axthemestore.ui.components
 
 import android.content.Context
+import android.util.Log
+import android.util.LruCache
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -28,10 +34,13 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -69,6 +78,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,11 +101,12 @@ import com.android.axion.compose.theme.EmphasizedTabularStyle
 import com.android.axion.compose.theme.withTabularNums
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 24.dp M3 Expressive tonal bento card (`surfaceContainerLow` outer + `surfaceContainer` stage)
- * with morphing `ExpressiveMorphContainer` shape badges, wavy download/install progress, and
- * morphing `ExpressiveMorphButton` *Apply* / *Active* pills.
+ * 24.dp M3 Expressive tonal bento card (`surfaceContainerHigh` outer `#1C1C1C` in Pure Black +
+ * `surfaceContainer` recessed stage) with morphing `ExpressiveMorphContainer` shape badges,
+ * wavy download/install progress, and morphing `ExpressiveMorphButton` *Apply* / *Active* pills.
  */
 @Composable
 fun ThemeCard(
@@ -109,6 +120,7 @@ fun ThemeCard(
     val haptics = rememberExpressiveHaptics()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isLargeFont = LocalConfiguration.current.fontScale >= 1.5f
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed && !reducedMotion) 0.98f else 1f,
@@ -141,7 +153,7 @@ fun ThemeCard(
             ),
         shape = ThemeStoreTokens.BentoCardShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
@@ -162,7 +174,7 @@ fun ThemeCard(
                     containerColor = if (isActive) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
                     },
                     contentColor = if (isActive) {
                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -207,7 +219,7 @@ fun ThemeCard(
                     text = theme.name,
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
 
@@ -217,7 +229,6 @@ fun ThemeCard(
                         text = theme.description,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -225,22 +236,18 @@ fun ThemeCard(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
+                val metadataChips: @Composable (Modifier) -> Unit = { chipModifier ->
+                    FlowRow(
+                        modifier = chipModifier,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (theme.author.isNotEmpty()) {
                             Box(
                                 modifier = Modifier
-                                    .weight(1f, fill = false)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
                                 Text(
@@ -263,12 +270,35 @@ fun ThemeCard(
                             )
                         }
                     }
+                }
 
-                    InstallStateActionPill(
-                        state = installState,
-                        theme = theme,
-                        onAction = onQuickAction ?: onClick,
-                    )
+                if (isLargeFont) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        metadataChips(Modifier.fillMaxWidth())
+                        InstallStateActionPill(
+                            state = installState,
+                            theme = theme,
+                            onAction = onQuickAction ?: onClick,
+                            modifier = Modifier.align(Alignment.End),
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        metadataChips(Modifier.weight(1f))
+
+                        InstallStateActionPill(
+                            state = installState,
+                            theme = theme,
+                            onAction = onQuickAction ?: onClick,
+                        )
+                    }
                 }
             }
         }
@@ -286,6 +316,7 @@ fun InstallStateActionPill(
         is ThemeInstallState.Downloading -> {
             Row(
                 modifier = modifier
+                    .defaultMinSize(minHeight = 48.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -317,7 +348,7 @@ fun InstallStateActionPill(
             val hasUpdate = theme.hasUpdate(state.installedVersionCode)
             ExpressiveMorphButton(
                 onClick = onAction,
-                modifier = modifier,
+                modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 selected = !hasUpdate,
                 restingPreset = ExpressiveShapePreset.PILL,
                 pressedPreset = ExpressiveShapePreset.SQUIRCLE,
@@ -332,7 +363,7 @@ fun InstallStateActionPill(
                 } else {
                     MaterialTheme.colorScheme.onPrimaryContainer
                 },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 leadingIcon = {
                     Icon(
                         imageVector = if (hasUpdate) Icons.Rounded.Update else Icons.Rounded.Check,
@@ -348,6 +379,8 @@ fun InstallStateActionPill(
                         stringResource(R.string.active)
                     },
                     style = MaterialTheme.typography.labelMediumEmphasized,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -356,7 +389,7 @@ fun InstallStateActionPill(
             val hasUpdate = theme.hasUpdate(state.installedVersionCode)
             ExpressiveMorphButton(
                 onClick = onAction,
-                modifier = modifier,
+                modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 selected = false,
                 restingPreset = ExpressiveShapePreset.PILL,
                 pressedPreset = ExpressiveShapePreset.SQUIRCLE,
@@ -370,7 +403,7 @@ fun InstallStateActionPill(
                 } else {
                     MaterialTheme.colorScheme.onPrimary
                 },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = if (hasUpdate) {
@@ -379,6 +412,8 @@ fun InstallStateActionPill(
                         stringResource(R.string.apply)
                     },
                     style = MaterialTheme.typography.labelMediumEmphasized,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -386,16 +421,18 @@ fun InstallStateActionPill(
         is ThemeInstallState.Downloaded -> {
             ExpressiveMorphButton(
                 onClick = onAction,
-                modifier = modifier,
+                modifier = modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 restingPreset = ExpressiveShapePreset.PILL,
                 pressedPreset = ExpressiveShapePreset.SQUIRCLE,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = stringResource(R.string.install),
                     style = MaterialTheme.typography.labelMediumEmphasized,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -536,32 +573,41 @@ private fun LocalPreviewBox(
     }
 }
 
-private val sPreviewPrefixCache = mutableMapOf<String, String>()
+private const val THEME_CARD_TAG = "ThemeCard"
+private val sPreviewPrefixLock = Any()
+private val sPreviewPrefixCache = ConcurrentHashMap<String, String>()
+@Volatile
 private var sPreviewPrefixLoaded = false
-private val sPreviewIdsCache = mutableMapOf<String, List<Int>>()
+private val sPreviewIdsCache = LruCache<String, List<Int>>(256)
 
 internal fun previewResIdsFor(context: Context, packageName: String): List<Int> {
     if (packageName.isEmpty()) return emptyList()
     if (!sPreviewPrefixLoaded) {
-        try {
-            val entries = context.resources.getStringArray(R.array.overlay_preview_map)
-            for (entry in entries) {
-                val parts = entry.split("|", limit = 2)
-                if (parts.size == 2) sPreviewPrefixCache[parts[0]] = parts[1]
+        synchronized(sPreviewPrefixLock) {
+            if (!sPreviewPrefixLoaded) {
+                try {
+                    val entries = context.resources.getStringArray(R.array.overlay_preview_map)
+                    for (entry in entries) {
+                        val parts = entry.split("|", limit = 2)
+                        if (parts.size == 2) sPreviewPrefixCache[parts[0]] = parts[1]
+                    }
+                } catch (e: Exception) {
+                    Log.w(THEME_CARD_TAG, "Failed to load overlay_preview_map", e)
+                }
+                sPreviewPrefixLoaded = true
             }
-        } catch (_: Exception) {}
-        sPreviewPrefixLoaded = true
+        }
     }
-    sPreviewIdsCache[packageName]?.let { return it }
+    sPreviewIdsCache.get(packageName)?.let { return it }
     val prefix = sPreviewPrefixCache[packageName] ?: run {
-        sPreviewIdsCache[packageName] = emptyList()
+        sPreviewIdsCache.put(packageName, emptyList())
         return emptyList()
     }
     val ids = (1..4).mapNotNull { i ->
         val id = context.resources.getIdentifier("${prefix}_$i", "drawable", context.packageName)
         if (id != 0) id else null
     }
-    sPreviewIdsCache[packageName] = ids
+    sPreviewIdsCache.put(packageName, ids)
     return ids
 }
 

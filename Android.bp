@@ -52,7 +52,6 @@ android_app {
         "androidx.lifecycle_lifecycle-runtime-compose",
         "kotlinx-coroutines-core",
         "kotlin-parcelize-runtime",
-        "gson",
         "androidx.exifinterface_exifinterface",
         "androidx.vectordrawable_vectordrawable-animated",
         "glide-prebuilt",

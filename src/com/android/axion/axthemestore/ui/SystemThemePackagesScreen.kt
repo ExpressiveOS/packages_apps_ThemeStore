@@ -18,12 +18,6 @@
 
 package com.android.axion.axthemestore.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,9 +37,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.snap
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -73,11 +68,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
@@ -91,8 +90,9 @@ import com.android.axion.compose.expressive.ExpressiveSegmentOption
 import com.android.axion.compose.expressive.ExpressiveSegmentedButtonRow
 import com.android.axion.compose.expressive.ExpressiveShapePreset
 import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
-import com.android.axion.compose.preferences.LocalPreferencePosition
-import com.android.axion.compose.preferences.PreferenceGroup
+import com.android.axion.compose.preferences.PreferencePosition
+import com.android.axion.compose.preferences.PreferenceTokens
+import com.android.axion.compose.preferences.preferencePosition
 import com.android.axion.compose.preferences.preferenceShape
 import com.android.axion.compose.scaffold.AxionLargeTopAppBar
 import com.android.axion.compose.scaffold.ExpressiveBackButton
@@ -107,6 +107,7 @@ fun SystemThemePackagesScreen(
     val overlayState by viewModel.systemOverlayState.collectAsStateWithLifecycle()
     val reducedMotion = rememberExpressiveReducedMotion()
     val layoutDirection = LocalLayoutDirection.current
+    val isLargeFont = LocalConfiguration.current.fontScale >= 1.5f
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val segmentOptions = listOf(
@@ -134,6 +135,16 @@ fun SystemThemePackagesScreen(
         },
     )
 
+    val packs = if (selectedTab == 0) overlayState.signalPacks else overlayState.wifiPacks
+    val category = if (selectedTab == 0) {
+        ThemeStoreViewModel.CATEGORY_SIGNAL
+    } else {
+        ThemeStoreViewModel.CATEGORY_WIFI
+    }
+    val groupTitle = stringResource(
+        if (selectedTab == 0) R.string.section_signal_icons else R.string.section_wifi_icons,
+    )
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surface,
@@ -152,50 +163,73 @@ fun SystemThemePackagesScreen(
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
-                    end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
-                    top = innerPadding.calculateTopPadding() + 6.dp,
-                    bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
-                ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
+                end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
+                top = innerPadding.calculateTopPadding() + 6.dp,
+                bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing),
         ) {
-            ExpressiveSegmentedButtonRow(
-                options = segmentOptions,
-                selectedValue = selectedTab,
-                onValueSelected = { selectedTab = it },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            val motionScheme = MaterialTheme.motionScheme
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    if (reducedMotion) {
-                        ContentTransform(fadeIn(snap()), fadeOut(snap()))
+            item(key = "tab_selector") {
+                Column(modifier = Modifier.padding(bottom = 14.dp)) {
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            segmentOptions.forEach { option ->
+                                val selected = option.value == selectedTab
+                                ExpressiveMorphButton(
+                                    onClick = { selectedTab = option.value },
+                                    selected = selected,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                    containerColor = if (selected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    contentColor = if (selected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    leadingIcon = option.icon?.let { iconVec ->
+                                        {
+                                            Icon(
+                                                imageVector = iconVec,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = option.label,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     } else {
-                        fadeIn(motionScheme.defaultEffectsSpec())
-                            .togetherWith(fadeOut(motionScheme.fastEffectsSpec()))
+                        ExpressiveSegmentedButtonRow(
+                            options = segmentOptions,
+                            selectedValue = selectedTab,
+                            onValueSelected = { selectedTab = it },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                },
-                label = "SystemThemePackagesTabContent",
-            ) { tabIndex ->
-                val packs = if (tabIndex == 0) overlayState.signalPacks else overlayState.wifiPacks
-                val category = if (tabIndex == 0) {
-                    ThemeStoreViewModel.CATEGORY_SIGNAL
-                } else {
-                    ThemeStoreViewModel.CATEGORY_WIFI
                 }
-                val groupTitle = stringResource(
-                    if (tabIndex == 0) R.string.section_signal_icons else R.string.section_wifi_icons,
-                )
+            }
 
-                when {
-                    overlayState.isLoading && packs.isEmpty() -> {
+            when {
+                overlayState.isLoading && packs.isEmpty() -> {
+                    item(key = "loading") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -218,32 +252,52 @@ fun SystemThemePackagesScreen(
                             }
                         }
                     }
-                    packs.isEmpty() -> EmptyOverlayPackagesCard()
-                    else -> {
-                        PreferenceGroup(title = groupTitle) {
-                            packs.forEach { item ->
-                                item {
-                                    SegmentedOverlayPackRow(
-                                        item = item,
-                                        isSignal = tabIndex == 0,
-                                        onApply = {
-                                            viewModel.applySystemOverlayPack(
-                                                category = category,
-                                                packageName = item.packageName,
-                                                isSignal = tabIndex == 0,
-                                                label = item.label,
-                                            )
-                                        },
-                                        onDisable = {
-                                            viewModel.disableSystemOverlayPack(
-                                                category = category,
-                                                label = item.label,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                }
+                packs.isEmpty() -> {
+                    item(key = "empty") {
+                        EmptyOverlayPackagesCard()
+                    }
+                }
+                else -> {
+                    item(key = "group_header_$selectedTab") {
+                        Text(
+                            text = groupTitle,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { heading() }
+                                .padding(
+                                    start = PreferenceTokens.CategoryPaddingStart,
+                                    bottom = PreferenceTokens.CategoryPaddingBottom,
+                                    top = PreferenceTokens.CategoryPaddingTop,
+                                ),
+                        )
+                    }
+
+                    itemsIndexed(
+                        items = packs,
+                        key = { _, item -> "${selectedTab}_${item.packageName}" },
+                    ) { index, item ->
+                        SegmentedOverlayPackRow(
+                            item = item,
+                            isSignal = selectedTab == 0,
+                            position = preferencePosition(index, packs.size),
+                            onApply = {
+                                viewModel.applySystemOverlayPack(
+                                    category = category,
+                                    packageName = item.packageName,
+                                    isSignal = selectedTab == 0,
+                                    label = item.label,
+                                )
+                            },
+                            onDisable = {
+                                viewModel.disableSystemOverlayPack(
+                                    category = category,
+                                    label = item.label,
+                                )
+                            },
+                        )
                     }
                 }
             }
@@ -255,14 +309,56 @@ fun SystemThemePackagesScreen(
 private fun SegmentedOverlayPackRow(
     item: SystemOverlayPackItem,
     isSignal: Boolean,
+    position: PreferencePosition,
     onApply: () -> Unit,
     onDisable: () -> Unit,
 ) {
-    val shape = preferenceShape(LocalPreferencePosition.current)
+    val isLargeFont = LocalConfiguration.current.fontScale >= 1.5f
+    val shape = preferenceShape(position)
     val containerColor = if (item.isActive) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+
+    val actionButton: @Composable (Modifier) -> Unit = { btnModifier ->
+        if (item.isActive) {
+            OutlinedButton(
+                onClick = onDisable,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = btnModifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.disable),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            ExpressiveMorphButton(
+                onClick = onApply,
+                modifier = btnModifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                selected = true,
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.apply),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 
     Column(
@@ -310,6 +406,8 @@ private fun SegmentedOverlayPackRow(
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (item.isActive) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -331,42 +429,21 @@ private fun SegmentedOverlayPackRow(
                         text = item.packageName.substringAfterLast('.'),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            if (item.isActive) {
-                OutlinedButton(
-                    onClick = onDisable,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.disable),
-                        style = MaterialTheme.typography.labelLargeEmphasized,
-                    )
-                }
-            } else {
-                ExpressiveMorphButton(
-                    onClick = onApply,
-                    selected = true,
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                ) {
-                    Text(stringResource(R.string.apply))
-                }
+            if (!isLargeFont) {
+                Spacer(modifier = Modifier.width(12.dp))
+                actionButton(Modifier)
             }
+        }
+
+        if (isLargeFont) {
+            Spacer(modifier = Modifier.height(12.dp))
+            actionButton(Modifier.fillMaxWidth())
         }
 
         if (item.previewResPrefix.isNotEmpty()) {
@@ -382,7 +459,7 @@ private fun EmptyOverlayPackagesCard() {
         modifier = Modifier
             .fillMaxWidth()
             .clip(ThemeStoreTokens.BentoCardShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -390,7 +467,7 @@ private fun EmptyOverlayPackagesCard() {
             active = false,
             inactivePreset = ExpressiveShapePreset.COOKIE_9,
             activePreset = ExpressiveShapePreset.SOFT_BURST,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(64.dp),
         ) {

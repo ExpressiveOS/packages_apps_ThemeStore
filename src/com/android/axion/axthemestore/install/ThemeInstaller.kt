@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 AxionOS Project
+ * Copyright (C) 2025-2026 AxionOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,153 +23,233 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 class ThemeInstaller(private val context: Context) {
-    
+
     companion object {
         private const val TAG = "ThemeInstaller"
         private const val INSTALL_ACTION = "com.android.axion.axthemestore.INSTALL_COMPLETE"
+        private const val UNINSTALL_ACTION = "com.android.axion.axthemestore.UNINSTALL_COMPLETE"
+        private const val EXTRA_REQUEST_PACKAGE = "com.android.axion.axthemestore.EXTRA_REQUEST_PACKAGE"
+        private val requestCodeCounter = AtomicInteger(1000)
     }
-    
+
     sealed class InstallResult {
         data object Success : InstallResult()
         data class Failure(val errorCode: Int, val errorMessage: String?) : InstallResult()
     }
 
+    private fun extractConfirmIntent(intent: Intent): Intent? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_INTENT)
+        }
+    }
+
     fun installTheme(apkFile: File, packageName: String): Flow<InstallResult> = callbackFlow {
         val packageInstaller = context.packageManager.packageInstaller
-        
+
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(packageName)
-        
+
         val sessionId = try {
             packageInstaller.createSession(params)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to create install session", e)
+            Log.e(TAG, "Failed to create install session for $packageName", e)
             trySend(InstallResult.Failure(-1, e.message))
             close()
             return@callbackFlow
         }
-        
+
+        var committed = false
+
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val receivedSessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                if (receivedSessionId != sessionId) {
+                    return
+                }
+
                 val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                
-                Log.d(TAG, "Install status: $status, message: $message")
-                
+
+                Log.d(TAG, "Install status for session=$sessionId ($packageName): $status, message=$message")
+
                 when (status) {
                     PackageInstaller.STATUS_SUCCESS -> {
                         trySend(InstallResult.Success)
+                        close()
                     }
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                        val confirmIntent = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                        confirmIntent?.let {
-                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(it)
+                        val confirmIntent = extractConfirmIntent(intent)
+                        if (confirmIntent != null) {
+                            try {
+                                confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(confirmIntent)
+                                // Keep callbackFlow and receiver alive until final install status arrives.
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Failed to launch install confirmation for $packageName", e)
+                                trySend(InstallResult.Failure(status, e.message))
+                                close()
+                            }
+                        } else {
+                            Log.e(TAG, "STATUS_PENDING_USER_ACTION without EXTRA_INTENT for $packageName")
+                            trySend(InstallResult.Failure(status, message))
+                            close()
                         }
                     }
                     else -> {
                         trySend(InstallResult.Failure(status, message))
+                        close()
                     }
                 }
-                
-                close()
             }
         }
-        
+
         context.registerReceiver(
-            receiver, 
+            receiver,
             IntentFilter(INSTALL_ACTION),
             Context.RECEIVER_NOT_EXPORTED
         )
-        
+
         try {
-            val session = packageInstaller.openSession(sessionId)
-            
-            session.openWrite("theme.apk", 0, apkFile.length()).use { outputStream ->
-                FileInputStream(apkFile).use { inputStream ->
-                    inputStream.copyTo(outputStream)
+            packageInstaller.openSession(sessionId).use { session ->
+                try {
+                    session.openWrite("theme.apk", 0, apkFile.length()).use { outputStream ->
+                        FileInputStream(apkFile).use { inputStream ->
+                            inputStream.copyTo(outputStream)
+                        }
+                        session.fsync(outputStream)
+                    }
+
+                    val statusIntent = Intent(INSTALL_ACTION)
+                        .setPackage(context.packageName)
+                        .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId)
+                    val pendingIntent = PendingIntent.getBroadcast(
+                        context,
+                        sessionId,
+                        statusIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                    )
+
+                    session.commit(pendingIntent.intentSender)
+                    committed = true
+                    Log.d(TAG, "Install session $sessionId committed for: ${apkFile.name}")
+                } catch (e: Exception) {
+                    runCatching { session.abandon() }
+                        .onFailure { Log.w(TAG, "Failed to abandon install session $sessionId", it) }
+                    throw e
                 }
-                session.fsync(outputStream)
             }
-            
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                sessionId,
-                Intent(INSTALL_ACTION).setPackage(context.packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT
-            )
-            
-            session.commit(pendingIntent.intentSender)
-            Log.d(TAG, "Install session committed for: ${apkFile.name}")
-            
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to install APK", e)
+            Log.e(TAG, "Failed to install APK for $packageName", e)
+            if (!committed) {
+                runCatching { packageInstaller.abandonSession(sessionId) }
+                    .onFailure { Log.w(TAG, "Failed to abandon session $sessionId after error", it) }
+            }
             trySend(InstallResult.Failure(-1, e.message))
             close()
         }
-        
+
         awaitClose {
+            if (!committed) {
+                runCatching { packageInstaller.abandonSession(sessionId) }
+                    .onFailure { Log.w(TAG, "Failed to abandon uncommitted session $sessionId", it) }
+            }
             try {
                 context.unregisterReceiver(receiver)
             } catch (e: Exception) {
+                Log.w(TAG, "Failed to unregister install receiver for session $sessionId", e)
             }
         }
     }
-    
+
     fun uninstallTheme(packageName: String): Flow<InstallResult> = callbackFlow {
-        val uninstallAction = "com.android.axion.axthemestore.UNINSTALL_COMPLETE"
-        
+        val requestCode = requestCodeCounter.incrementAndGet()
+
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                val targetPackage = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)
+                    ?: intent.getStringExtra(EXTRA_REQUEST_PACKAGE)
+                if (targetPackage != packageName) {
+                    return
+                }
+
                 val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                
+
+                Log.d(TAG, "Uninstall status for $packageName: $status, message=$message")
+
                 when (status) {
                     PackageInstaller.STATUS_SUCCESS -> {
                         trySend(InstallResult.Success)
+                        close()
+                    }
+                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        val confirmIntent = extractConfirmIntent(intent)
+                        if (confirmIntent != null) {
+                            try {
+                                confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(confirmIntent)
+                                // Keep callbackFlow and receiver alive until final uninstall status arrives.
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Failed to launch uninstall confirmation for $packageName", e)
+                                trySend(InstallResult.Failure(status, e.message))
+                                close()
+                            }
+                        } else {
+                            Log.e(TAG, "Uninstall STATUS_PENDING_USER_ACTION without EXTRA_INTENT for $packageName")
+                            trySend(InstallResult.Failure(status, message))
+                            close()
+                        }
                     }
                     else -> {
                         trySend(InstallResult.Failure(status, message))
+                        close()
                     }
                 }
-                close()
             }
         }
-        
+
         context.registerReceiver(
             receiver,
-            IntentFilter(uninstallAction),
+            IntentFilter(UNINSTALL_ACTION),
             Context.RECEIVER_NOT_EXPORTED
         )
-        
+
         try {
+            val statusIntent = Intent(UNINSTALL_ACTION)
+                .setPackage(context.packageName)
+                .putExtra(EXTRA_REQUEST_PACKAGE, packageName)
             val pendingIntent = PendingIntent.getBroadcast(
                 context,
-                packageName.hashCode(),
-                Intent(uninstallAction).setPackage(context.packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT
+                requestCode,
+                statusIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
-            
+
             context.packageManager.packageInstaller.uninstall(packageName, pendingIntent.intentSender)
-            
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to uninstall package", e)
+            Log.e(TAG, "Failed to uninstall package $packageName", e)
             trySend(InstallResult.Failure(-1, e.message))
             close()
         }
-        
+
         awaitClose {
             try {
                 context.unregisterReceiver(receiver)
             } catch (e: Exception) {
+                Log.w(TAG, "Failed to unregister uninstall receiver for $packageName", e)
             }
         }
     }

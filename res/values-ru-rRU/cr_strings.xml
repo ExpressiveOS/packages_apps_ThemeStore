@@ -8,26 +8,8 @@
     <string name="no_theme_packages_desc">Установите пакеты тем для настройки системных значков и интерфейса</string>
     <string name="theme_applied">Применена</string>
     <string name="theme_not_applied">Не применена</string>
-    <string name="create_theme">Создать тему</string>
-    <string name="theme_creator_title">Создание темы</string>
-    <string name="theme_name">Назвение темы</string>
-    <string name="theme_name_hint">Дайте вашей теме название, чтобы идентифицировать её позже</string>
     <string name="section_wifi_icons">Значки Wi-Fi</string>
     <string name="section_signal_icons">Значки сигнала сотовой связи</string>
-    <string name="wifi_icons_desc">Замена 5 индикаторов уровня сигнала Wi-Fi, отображаемых в строке состояния</string>
-    <string name="signal_icons_desc">Замена 5 индикаторов уровня сигнала сотовой связи, показанных в строке состояния</string>
-    <string name="current_icons_label">ТЕКУЩИЙ</string>
-    <string name="your_icons_label">ВАШИ ЗАМЕНЫ</string>
-    <string name="import_drawable">Импорт</string>
-    <string name="save_and_apply">Сохранить и применить</string>
-    <string name="save_and_apply_count">Сохранить и применить (%d значков)</string>
-    <string name="creator_guide_title">Как создать тему системных значков</string>
-    <string name="creator_guide_body">Замените значки в системной строке состояния на свои собственные. Импортируйте изображения в формате PNG или векторные (рекомендуется 24\u00d724dp, прозрачный фон, белый передний план). Система подкрасит их в соответствии с вашей темой оформления. Вам не нужно заменять все значки, \u2014 будут заменены только те, которые вы импортируете.</string>
-    <string name="advanced_overrides">Дополнительно: Переопределить любой для рисования</string>
-    <string name="advanced_overrides_desc">Найти и заменить любой рисуемый ресурс по имени</string>
-    <string name="search_resource_name">Имя ресурса</string>
-    <string name="search_resource_hint">например ic_bluetooth, stat_sys_data, ic_qs_</string>
-    <string name="search_results_count">Найдено ресурсов %d</string>
 
     <string name="featured">Рекомендуемые</string>
     <string name="installed">Установлены</string>

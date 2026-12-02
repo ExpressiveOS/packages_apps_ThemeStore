@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,9 +36,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.BatteryFull
@@ -58,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +67,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.axion.axthemestore.R
@@ -74,11 +79,21 @@ import com.android.axion.axthemestore.viewmodel.ThemeStoreViewModel
 import com.android.axion.compose.expressive.ExpressiveMorphContainer
 import com.android.axion.compose.expressive.ExpressiveShapePreset
 import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
-import com.android.axion.compose.preferences.LocalPreferencePosition
-import com.android.axion.compose.preferences.PreferenceGroup
+import com.android.axion.compose.preferences.PreferencePosition
+import com.android.axion.compose.preferences.PreferenceTokens
+import com.android.axion.compose.preferences.preferencePosition
 import com.android.axion.compose.preferences.preferenceShape
 import com.android.axion.compose.scaffold.AxionLargeTopAppBar
 import com.android.axion.compose.scaffold.ExpressiveBackButton
+
+private fun canonicalDisplayKey(category: String): String = when (category) {
+    "signal", "statusbar_signal", ThemeStoreViewModel.CATEGORY_SIGNAL -> ThemeStoreViewModel.CATEGORY_SIGNAL
+    "wifi", "statusbar_wifi", ThemeStoreViewModel.CATEGORY_WIFI -> ThemeStoreViewModel.CATEGORY_WIFI
+    "back_gesture" -> "android.theme.customization.back_gesture"
+    "charging_animation" -> "android.theme.customization.charging_animation"
+    "battery_style" -> "android.theme.customization.battery_style"
+    else -> category
+}
 
 @Composable
 fun InstalledComponentsScreen(
@@ -88,6 +103,17 @@ fun InstalledComponentsScreen(
     val categoryThemes by viewModel.categoryThemesState.collectAsStateWithLifecycle()
     val reducedMotion = rememberExpressiveReducedMotion()
     val layoutDirection = LocalLayoutDirection.current
+
+    val dedupedEntries = remember(categoryThemes) {
+        val seen = LinkedHashMap<String, Pair<String, String>>()
+        categoryThemes.forEach { (category, packageName) ->
+            val canonical = canonicalDisplayKey(category)
+            if (!seen.containsKey(canonical)) {
+                seen[canonical] = category to packageName
+            }
+        }
+        seen.values.toList()
+    }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
         snapAnimationSpec = if (reducedMotion) {
@@ -115,108 +141,126 @@ fun InstalledComponentsScreen(
             )
         },
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
-                    end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp,
-                    top = paddingValues.calculateTopPadding() + 8.dp,
-                    bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
-                ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
+                end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp,
+                top = paddingValues.calculateTopPadding() + 8.dp,
+                bottom = ThemeStoreTokens.floatingToolbarBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing),
         ) {
             // Hero Summary Bento Card
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(ThemeStoreTokens.BentoCardShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                ExpressiveMorphContainer(
-                    active = categoryThemes.isNotEmpty(),
-                    inactivePreset = ExpressiveShapePreset.SQUIRCLE,
-                    activePreset = ExpressiveShapePreset.COOKIE_9,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(52.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.active_theme_components),
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.active_theme_components_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            if (categoryThemes.isNotEmpty()) {
-                val entries = categoryThemes.entries.toList()
-                PreferenceGroup(title = stringResource(R.string.icon_theme_components)) {
-                    entries.forEach { (category, packageName) ->
-                        item {
-                            SegmentedComponentRow(
-                                componentName = categoryDisplayName(category),
-                                packageOrId = packageName,
-                                icon = getCategoryIcon(category),
-                                onClear = { viewModel.clearCategoryTheme(category) },
-                            )
-                        }
-                    }
-                }
-            } else {
-                Column(
+            item(key = "hero_summary") {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(bottom = 14.dp)
                         .clip(ThemeStoreTokens.BentoCardShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     ExpressiveMorphContainer(
-                        active = false,
-                        inactivePreset = ExpressiveShapePreset.COOKIE_7,
-                        activePreset = ExpressiveShapePreset.SOFT_BURST,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(64.dp),
+                        active = dedupedEntries.isNotEmpty(),
+                        inactivePreset = ExpressiveShapePreset.SQUIRCLE,
+                        activePreset = ExpressiveShapePreset.COOKIE_9,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(52.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Palette,
                             contentDescription = null,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.active_theme_components),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.active_theme_components_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (dedupedEntries.isNotEmpty()) {
+                item(key = "components_header") {
                     Text(
-                        text = stringResource(R.string.no_icon_themes_installed),
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = stringResource(R.string.icon_theme_components),
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { heading() }
+                            .padding(
+                                start = PreferenceTokens.CategoryPaddingStart,
+                                bottom = PreferenceTokens.CategoryPaddingBottom,
+                                top = PreferenceTokens.CategoryPaddingTop,
+                            ),
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.browse_for_icon_themes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                }
+
+                itemsIndexed(
+                    items = dedupedEntries,
+                    key = { _, (category, _) -> category },
+                ) { index, (category, packageName) ->
+                    SegmentedComponentRow(
+                        componentName = categoryDisplayName(category),
+                        packageOrId = packageName,
+                        icon = getCategoryIcon(category),
+                        position = preferencePosition(index, dedupedEntries.size),
+                        onClear = { viewModel.clearCategoryTheme(category) },
                     )
+                }
+            } else {
+                item(key = "empty_components") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(ThemeStoreTokens.BentoCardShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        ExpressiveMorphContainer(
+                            active = false,
+                            inactivePreset = ExpressiveShapePreset.COOKIE_7,
+                            activePreset = ExpressiveShapePreset.SOFT_BURST,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(64.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = null,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = stringResource(R.string.no_icon_themes_installed),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.browse_for_icon_themes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
@@ -228,15 +272,16 @@ private fun SegmentedComponentRow(
     componentName: String,
     packageOrId: String,
     icon: ImageVector,
+    position: PreferencePosition,
     onClear: () -> Unit,
 ) {
-    val shape = preferenceShape(LocalPreferencePosition.current)
+    val shape = preferenceShape(position)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -262,14 +307,20 @@ private fun SegmentedComponentRow(
                 text = componentName,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = packageOrId.substringAfterLast('.'),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -292,7 +343,7 @@ private fun SegmentedComponentRow(
                 active = false,
                 inactivePreset = ExpressiveShapePreset.PILL,
                 activePreset = ExpressiveShapePreset.SQUIRCLE,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 onClick = onClear,
                 modifier = Modifier.size(48.dp),

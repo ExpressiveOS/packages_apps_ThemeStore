@@ -36,11 +36,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.android.axion.axthemestore.R
-import com.android.axion.axthemestore.data.ThumbnailPreloader
 import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
+
+private const val DEFAULT_THUMB_PX = 384
 
 @Composable
 fun AsyncNetworkImage(
@@ -48,7 +49,7 @@ fun AsyncNetworkImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    overrideSize: Int? = ThumbnailPreloader.THUMB_PX,
+    overrideSize: Int? = DEFAULT_THUMB_PX,
     errorContent: @Composable (() -> Unit)? = null,
 ) {
     val failedDesc = stringResource(R.string.failed_to_load_image)

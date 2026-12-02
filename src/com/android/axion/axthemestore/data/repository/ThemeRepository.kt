@@ -21,6 +21,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import com.android.axion.axthemestore.R
+import com.android.axion.axthemestore.data.model.CatalogFetchResult
 import com.android.axion.axthemestore.data.model.IconPack
 import com.android.axion.axthemestore.data.model.Theme
 import com.android.axion.axthemestore.data.model.ThemeCategory
@@ -39,10 +40,15 @@ class ThemeRepository(private val context: Context) {
     companion object {
         private const val TAG = "ThemeRepository"
         private const val THEMES_JSON_URL =
-            "https://raw.githubusercontent.com/ExpressiveOS/vendor_themes/expressiveos/themes_v2.json"
-        private const val CACHE_DURATION_MS = 0L
+            "https://raw.githubusercontent.com/ExpressiveOS/vendor_themes/expressiveos-2.0/themes_v2.json"
+        private const val CACHE_DURATION_MS = 5 * 60 * 1000L
         private const val CACHE_FILE_NAME = "themes_cache.json"
         private val WIFI_WORD_REGEX = Regex("\\bWiFi\\b", RegexOption.IGNORE_CASE)
+
+        private val ICON_PACK_INTENT_ACTIONS = listOf(
+            "org.adw.launcher.THEMES",
+            "com.teslacoilsw.launcher.THEME"
+        )
 
         private val THEMEPICKER_CATEGORIES = setOf(
             "android.theme.customization.font",
@@ -66,7 +72,10 @@ class ThemeRepository(private val context: Context) {
         )
     }
 
+    @Volatile
     private var cachedResponse: ThemesResponse? = null
+
+    @Volatile
     private var lastFetchTime: Long = 0
 
     private val cacheFile: File
@@ -79,19 +88,26 @@ class ThemeRepository(private val context: Context) {
         return rawName.replace(WIFI_WORD_REGEX, "Wi-Fi")
     }
 
-    suspend fun fetchThemes(forceRefresh: Boolean = false): Result<ThemesResponse> {
+    suspend fun fetchThemes(forceRefresh: Boolean = false): Result<CatalogFetchResult> {
         return withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
-            if (!forceRefresh && cachedResponse != null &&
+            val currentCache = cachedResponse
+            if (!forceRefresh && currentCache != null &&
                 (now - lastFetchTime) < CACHE_DURATION_MS) {
-                return@withContext Result.success(cachedResponse!!)
+                return@withContext Result.success(
+                    CatalogFetchResult(
+                        response = currentCache,
+                        isFromCache = true,
+                        isOffline = false,
+                    )
+                )
             }
 
+            var connection: HttpURLConnection? = null
             try {
                 val urlWithCacheBust = "$THEMES_JSON_URL?t=$now"
                 val url = URL(urlWithCacheBust)
-                val connection = url.openConnection() as HttpURLConnection
-                connection.apply {
+                connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 10000
                     readTimeout = 10000
@@ -101,13 +117,21 @@ class ThemeRepository(private val context: Context) {
 
                 val responseCode = connection.responseCode
                 if (responseCode != HttpURLConnection.HTTP_OK) {
+                    Log.w(TAG, "Themes catalog fetch returned HTTP $responseCode")
                     return@withContext loadDiskCache()
-                        ?.let { Result.success(it) }
+                        ?.let {
+                            Result.success(
+                                CatalogFetchResult(
+                                    response = it,
+                                    isFromCache = true,
+                                    isOffline = true,
+                                )
+                            )
+                        }
                         ?: Result.failure(Exception("HTTP error: $responseCode"))
                 }
 
                 val jsonResponse = connection.inputStream.bufferedReader().use { it.readText() }
-                connection.disconnect()
 
                 val response = parseThemesResponse(jsonResponse)
                 cachedResponse = response
@@ -118,15 +142,33 @@ class ThemeRepository(private val context: Context) {
 
                 Log.d(TAG, "Fetched ${response.themes.size} themes")
 
-                Result.success(response)
+                Result.success(
+                    CatalogFetchResult(
+                        response = response,
+                        isFromCache = false,
+                        isOffline = false,
+                    )
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch themes, trying disk cache", e)
                 loadDiskCache()
-                    ?.let { Result.success(it) }
+                    ?.let {
+                        Result.success(
+                            CatalogFetchResult(
+                                response = it,
+                                isFromCache = true,
+                                isOffline = true,
+                            )
+                        )
+                    }
                     ?: Result.failure(e)
+            } finally {
+                connection?.disconnect()
             }
         }
     }
+
+    fun getCachedCatalogResponse(): ThemesResponse? = loadDiskCache()
 
     private fun loadDiskCache(): ThemesResponse? {
         cachedResponse?.let { return it }
@@ -137,6 +179,8 @@ class ThemeRepository(private val context: Context) {
             cachedResponse = response
             Log.d(TAG, "Loaded ${response.themes.size} themes from disk cache")
             response
+        }.onFailure {
+            Log.w(TAG, "Failed to read themes disk cache", it)
         }.getOrNull()
     }
 
@@ -217,6 +261,7 @@ class ThemeRepository(private val context: Context) {
                         targets = targets,
                         downloadUrl = obj.optString("downloadUrl"),
                         fileSize = obj.optLong("fileSize", 0),
+                        sha256 = obj.optString("sha256").takeIf { it.isNotBlank() },
                         enabled = obj.optBoolean("enabled", true)
                     )
                 )
@@ -258,11 +303,11 @@ class ThemeRepository(private val context: Context) {
     }
 
     suspend fun getThemes(forceRefresh: Boolean = false): Result<List<Theme>> {
-        return fetchThemes(forceRefresh).map { it.themes }
+        return fetchThemes(forceRefresh).map { it.response.themes }
     }
 
     suspend fun getCategories(forceRefresh: Boolean = false): Result<List<ThemeCategory>> {
-        return fetchThemes(forceRefresh).map { it.categories }
+        return fetchThemes(forceRefresh).map { it.response.categories }
     }
 
     suspend fun getThemesByCategory(
@@ -300,6 +345,34 @@ class ThemeRepository(private val context: Context) {
 
     fun isThemeInstalled(packageName: String): Boolean {
         return getInstalledVersionCode(packageName) != null
+    }
+
+    fun isRelevantThemeOrIconPackPackage(packageName: String): Boolean {
+        val pm = context.packageManager
+        try {
+            val packageInfo = pm.getPackageInfo(packageName, PackageManager.GET_META_DATA)
+            val overlayCategory = packageInfo.overlayCategory
+            if (packageInfo.isOverlayPackage() &&
+                overlayCategory != null &&
+                overlayCategory.startsWith("android.theme.customization.")
+            ) {
+                return true
+            }
+            if (isThemePackage(packageInfo.applicationInfo?.metaData)) {
+                return true
+            }
+            for (action in ICON_PACK_INTENT_ACTIONS) {
+                val intent = Intent(action).setPackage(packageName)
+                if (pm.queryIntentActivities(intent, 0).isNotEmpty()) {
+                    return true
+                }
+            }
+        } catch (e: PackageManager.NameNotFoundException) {
+            Log.d(TAG, "Package $packageName not installed when checking relevance")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to inspect package $packageName for theme relevance", e)
+        }
+        return false
     }
 
     fun clearCache() {
@@ -430,14 +503,9 @@ class ThemeRepository(private val context: Context) {
         val iconPacks = mutableListOf<IconPack>()
         val pm = context.packageManager
 
-        val intentActions = listOf(
-            "org.adw.launcher.THEMES",
-            "com.teslacoilsw.launcher.THEME"
-        )
-
         val seenPackages = mutableSetOf<String>()
 
-        for (action in intentActions) {
+        for (action in ICON_PACK_INTENT_ACTIONS) {
             val intent = Intent(action)
             val formatList = pm.queryIntentActivities(intent, PackageManager.GET_META_DATA)
 
