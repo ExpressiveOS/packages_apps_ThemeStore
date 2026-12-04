@@ -17,6 +17,7 @@
 package com.android.axion.axthemestore.viewmodel
 
 import android.app.Application
+import android.content.res.ThemeEngine
 import android.content.Context
 import android.database.ContentObserver
 import android.net.ConnectivityManager
@@ -1310,6 +1311,14 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
 
     fun applyIconPack(packageName: String) {
         viewModelScope.launch {
+            val packLabel = _uiState.value.iconPacks
+                .firstOrNull { it.packageName == packageName }
+                ?.label
+                ?: if (packageName.isEmpty()) {
+                    getString(R.string.system_default_icon_pack_label)
+                } else {
+                    packageName
+                }
             val (success, liveThemedEnabled) = withContext(Dispatchers.IO) {
                 val ok = if (packageName.isEmpty()) {
                     themeEngineProxy.clearIconPack()
@@ -1322,7 +1331,7 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                     if (themeEngineProxy.isThemedIconsEnabled()) {
                         themeEngineProxy.setThemedIconsEnabled(false)
                     }
-                    themeEngineProxy.notifyThemeChanged()
+                    themeEngineProxy.notifyThemeChanged(ThemeEngine.CATEGORY_ICON_PACK)
                 }
                 ok to themeEngineProxy.isThemedIconsEnabled()
             }
@@ -1333,6 +1342,9 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                         themedIconsEnabled = liveThemedEnabled,
                     )
                 }
+                emitFeedback(getString(R.string.theme_applied_snackbar, packLabel))
+            } else {
+                emitFeedback(getString(R.string.apply_failed_snackbar, packLabel))
             }
         }
     }

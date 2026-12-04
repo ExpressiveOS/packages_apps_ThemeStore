@@ -839,9 +839,9 @@ class ThemeEngineProxy(private val context: Context) {
         }
     }
 
-    fun notifyThemeChanged() {
+    fun notifyThemeChanged(category: String? = null) {
         try {
-            ThemeEngine.getInstance(context)?.notifyThemeChanged(null)
+            ThemeEngine.getInstance(context)?.notifyThemeChanged(category)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to notify theme changed", e)
         }

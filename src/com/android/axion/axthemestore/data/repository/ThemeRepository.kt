@@ -47,7 +47,13 @@ class ThemeRepository(private val context: Context) {
 
         private val ICON_PACK_INTENT_ACTIONS = listOf(
             "org.adw.launcher.THEMES",
-            "com.teslacoilsw.launcher.THEME"
+            "com.teslacoilsw.launcher.THEME",
+            "com.novalauncher.THEME",
+            "com.anddoes.launcher.THEME",
+            "com.gau.go.launcherex.theme",
+            "com.dlto.atom.launcher.THEME",
+            "com.fede.launcher.THEME_ICONPACK",
+            "app.lawnchair.icons.THEMED_ICON",
         )
 
         private val THEMEPICKER_CATEGORIES = setOf(
